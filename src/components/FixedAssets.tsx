@@ -45,7 +45,7 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import { db, getCachedDriveToken, requestGoogleDriveAccess } from '../lib/firebase';
 import { collection, onSnapshot, query } from 'firebase/firestore';
-import { FixedAsset, AppTheme, ConfiguredLocation, ConfiguredCategory, DEFAULT_ASSET_LOCATIONS, DEFAULT_ASSET_CATEGORIES, TmiiRegionName, AssetMaintenance, AssetTransfer } from '../types';
+import { FixedAsset, AppTheme, ConfiguredLocation, ConfiguredCategory, getLocationRoomDetails, DEFAULT_ASSET_LOCATIONS, DEFAULT_ASSET_CATEGORIES, TmiiRegionName, AssetMaintenance, AssetTransfer } from '../types';
 import { exportToExcel } from '../lib/excel';
 import ImportDataPanel from './ImportDataPanel';
 import LocationAutoComplete from './LocationAutoComplete';
@@ -63,7 +63,6 @@ import {
   generateNextAssetCode, 
   parseAssetCode, 
   ASSET_OWNERSHIP_RULES, 
-  ASSET_LOCATION_AREA_RULES,
   ASSET_CATEGORY_RULES 
 } from '../lib/assetCodeGenerator';
 
@@ -111,6 +110,8 @@ export default function FixedAssets({
       name: loc.name,
       region: loc.region,
       description: loc.description,
+      rooms: loc.rooms || [],
+      roomDetails: loc.roomDetails || [],
       createdAt: ''
     }));
   }, [configuredLocations]);
@@ -190,6 +191,7 @@ export default function FixedAssets({
   const [formOwnership, setFormOwnership] = useState('');
   const [formArea, setFormArea] = useState('');
   const [formLocation, setFormLocation] = useState('');
+  const [formRoom, setFormRoom] = useState('');
   const [formCategory, setFormCategory] = useState('');
   const [formType, setFormType] = useState('');
   const [formClassification, setFormClassification] = useState('Aset');
@@ -218,10 +220,22 @@ export default function FixedAssets({
     return parseAssetCode(formCode);
   }, [formCode]);
 
+  // Matched location config (for showing available Detail Ruangan quick-picks)
+  const matchedFormLocation = React.useMemo(() => {
+    const clean = formLocation.trim().toLowerCase();
+    if (!clean) return undefined;
+    return activeLocationsList.find(l => l.name.toLowerCase() === clean);
+  }, [formLocation, activeLocationsList]);
+
+  const matchedFormRooms = React.useMemo(() => {
+    return getLocationRoomDetails(matchedFormLocation);
+  }, [matchedFormLocation]);
+
   // Compute next code automatically when auto-generate is active
   const handleTriggerAutoGenerate = React.useCallback(() => {
     const nextGen = generateNextAssetCode({
       ownership: formOwnership || 'Barang Milik Negara',
+      areaOrRegion: formArea || 'Wilayah Pusat',
       locationNameOrCategory: formLocation || '01',
       category: formCategory || 'INF',
       type: formType || '',
@@ -229,14 +243,14 @@ export default function FixedAssets({
     }, assets, configuredLocations, configuredCategories);
     setFormCode(nextGen.fullCode);
     return nextGen;
-  }, [formOwnership, formLocation, formCategory, formType, formAcquisitionDate, assets, configuredLocations, configuredCategories]);
+  }, [formOwnership, formArea, formLocation, formCategory, formType, formAcquisitionDate, assets, configuredLocations, configuredCategories]);
 
   // Synchronize generated code when dependencies change during add modal
   useEffect(() => {
     if (isModalOpen && !editingAsset && isAutoGenerateCode) {
       handleTriggerAutoGenerate();
     }
-  }, [isModalOpen, editingAsset, isAutoGenerateCode, formOwnership, formLocation, formCategory, formType, formAcquisitionDate, handleTriggerAutoGenerate]);
+  }, [isModalOpen, editingAsset, isAutoGenerateCode, formOwnership, formArea, formLocation, formCategory, formType, formAcquisitionDate, handleTriggerAutoGenerate]);
 
   // Real-time Maintenance & Mutation Logs for Asset Detail & Summary Print
   const [maintenances, setMaintenances] = useState<AssetMaintenance[]>([]);
@@ -307,6 +321,7 @@ export default function FixedAssets({
     setFormOwnership('');
     setFormArea('');
     setFormLocation('');
+    setFormRoom('');
     setFormCategory('');
     setFormType('');
     setFormClassification('Aset');
@@ -335,16 +350,17 @@ export default function FixedAssets({
 
     const initialOwnership = 'Barang Milik Negara';
     const initialCategory = activeCategoriesList[0]?.category || 'Infrastruktur & Landskap';
-    const initialType = activeCategoriesList[0]?.types[0] || 'Gerbang / Gate Kawasan';
+    const initialType = activeCategoriesList[0]?.types[0] || 'Tiang Lampu & Penerangan';
     const initialDate = new Date().toISOString().split('T')[0];
-    const initialLoc = activeLocationsList[0]?.name || 'Gate 1 (Utama)';
-    const initialArea = activeLocationsList[0]?.region || 'Wilayah Utara';
+    const initialLoc = activeLocationsList[0]?.name || 'Area Puri';
+    const initialArea = activeLocationsList[0]?.region || 'Wilayah Barat';
 
     setFormOwnership(initialOwnership);
     setFormCategory(initialCategory);
     setFormType(initialType);
     setFormAcquisitionDate(initialDate);
     setFormLocation(initialLoc);
+    setFormRoom('');
     setFormArea(initialArea);
     setFormUsefulLife('5 Tahun');
     setFormTaxGroup('kelompok_1');
@@ -353,6 +369,7 @@ export default function FixedAssets({
 
     const generated = generateNextAssetCode({
       ownership: initialOwnership,
+      areaOrRegion: initialArea,
       locationNameOrCategory: initialLoc,
       category: initialCategory,
       type: initialType,
@@ -368,7 +385,7 @@ export default function FixedAssets({
     setIsAutoGenerateCode(false);
     setShowCodeRulesBreakdown(false);
     // Check if ownership is standard or custom
-    const standardOwnerships = ['Barang Milik Negara', 'PT Taman Wisata Candi', 'PT Bhumi Visatanda Indonesia', 'Kementrian', 'Pemerintah Provinsi'];
+    const standardOwnerships = ['Barang Milik Negara', 'PT Taman Wisata Candi', 'PT Bhumi Visatanda Indonesia', 'Kementrian', 'Pemerintah Provinsi', 'Mitra / Vendor'];
     setIsCustomOwnership(!standardOwnerships.includes(asset.ownership || ''));
     setFormCode(asset.code);
     setFormName(asset.name);
@@ -376,6 +393,7 @@ export default function FixedAssets({
     setFormOwnership(asset.ownership || '');
     setFormArea(asset.area || '');
     setFormLocation(asset.location || '');
+    setFormRoom(asset.room || '');
     setFormCategory(asset.category || '');
     setFormType(asset.type || '');
     setFormClassification(asset.classification || 'Aset');
@@ -504,6 +522,7 @@ export default function FixedAssets({
       ownership: formOwnership,
       area: formArea,
       location: formLocation,
+      room: formRoom.trim(),
       category: formCategory,
       type: formType,
       classification: formClassification,
@@ -559,6 +578,7 @@ export default function FixedAssets({
         'Kepemilikan': a.ownership || '',
         'Area': a.area || '',
         'Lokasi': a.location || '',
+        'Detail Ruangan': a.room || '',
         'Kategori': a.category || '',
         'Jenis': a.type || '',
         'Tanggal Perolehan': a.acquisitionDate || '',
@@ -590,6 +610,7 @@ export default function FixedAssets({
       asset.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (asset.brand && asset.brand.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (asset.location && asset.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (asset.room && asset.room.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (asset.ownership && asset.ownership.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (asset.area && asset.area.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (asset.category && asset.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
@@ -977,9 +998,16 @@ export default function FixedAssets({
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-gray-500">
-                      <div style={{ width: colWidths.location }} className="truncate flex items-center gap-1" title={asset.location || '-'}>
-                        <MapPin size={10} className="text-gray-400 shrink-0" />
-                        <span className="truncate">{asset.location || '-'}</span>
+                      <div style={{ width: colWidths.location }} className="space-y-0.5" title={asset.room ? `${asset.location} — ${asset.room}` : (asset.location || '-')}>
+                        <div className="truncate flex items-center gap-1">
+                          <MapPin size={10} className="text-gray-400 shrink-0" />
+                          <span className="truncate">{asset.location || '-'}</span>
+                        </div>
+                        {asset.room && (
+                          <div className="truncate text-[10px] font-semibold text-indigo-700 pl-3.5">
+                            {asset.room}
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-gray-600">
@@ -1234,11 +1262,11 @@ export default function FixedAssets({
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-black text-slate-900 tracking-tight">Auto-Generate Kode Aset TMII</span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-                          Standar 6 Segmen
+                          Standar 7 Segmen
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-600 font-medium mt-0.5">
-                        Format: <code className="font-mono font-bold text-blue-900 bg-blue-100/70 px-1 py-0.5 rounded">[K1][K2].[K3][K4]/[K5]-[K6]</code> (Otomatis berdasarkan lokasi, kategori, jenis, dan tahun).
+                        Format: <code className="font-mono font-bold text-blue-900 bg-blue-100/70 px-1 py-0.5 rounded">[K1][K2].[K3].[K4][K5].[K6]-[K7]</code> (Otomatis berdasarkan entitas, zona, lokasi, kategori, jenis, dan tahun).
                       </p>
                     </div>
                   </div>
@@ -1293,27 +1321,29 @@ export default function FixedAssets({
                         </div>
                         <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-slate-600">
                           <span className="px-1.5 py-0.5 bg-blue-100/80 rounded text-blue-900 font-bold" title="Kode 1: Kepemilikan">
-                            K1: {parsedCurrentFormCode.ownership?.code} ({parsedCurrentFormCode.ownership?.name})
+                            K1: {parsedCurrentFormCode.kode1?.code} ({parsedCurrentFormCode.kode1?.label})
                           </span>
-                          <span>+</span>
-                          <span className="px-1.5 py-0.5 bg-emerald-100/80 rounded text-emerald-900 font-bold" title="Kode 2: Lokasi Kawasan">
-                            K2: {parsedCurrentFormCode.locationArea?.code} ({parsedCurrentFormCode.locationArea?.category})
-                          </span>
-                          <span>.</span>
-                          <span className="px-1.5 py-0.5 bg-amber-100/80 rounded text-amber-900 font-bold" title="Kode 3: Kategori Aset">
-                            K3: {parsedCurrentFormCode.category?.code} ({parsedCurrentFormCode.category?.name})
-                          </span>
-                          <span>+</span>
-                          <span className="px-1.5 py-0.5 bg-purple-100/80 rounded text-purple-900 font-bold" title="Kode 4: Jenis / Tipe Aset">
-                            K4: {parsedCurrentFormCode.type?.code} ({parsedCurrentFormCode.type?.name})
+                          <span className="px-1.5 py-0.5 bg-emerald-100/80 rounded text-emerald-900 font-bold" title="Kode 2: Zona Kawasan">
+                            K2: {parsedCurrentFormCode.kode2?.code} ({parsedCurrentFormCode.kode2?.label})
                           </span>
                           <span>.</span>
-                          <span className="px-1.5 py-0.5 bg-rose-100/80 rounded text-rose-900 font-bold" title="Kode 5: Tahun Perolehan">
-                            K5: {parsedCurrentFormCode.acquisitionYear}
+                          <span className="px-1.5 py-0.5 bg-teal-100/80 rounded text-teal-900 font-bold" title="Kode 3: Lokasi Aset">
+                            K3: {parsedCurrentFormCode.kode3?.code} ({parsedCurrentFormCode.kode3?.label})
+                          </span>
+                          <span>.</span>
+                          <span className="px-1.5 py-0.5 bg-amber-100/80 rounded text-amber-900 font-bold" title="Kode 4: Kategori Aset">
+                            K4: {parsedCurrentFormCode.kode4?.code} ({parsedCurrentFormCode.kode4?.label})
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-purple-100/80 rounded text-purple-900 font-bold" title="Kode 5: Tipe / Jenis Aset">
+                            K5: {parsedCurrentFormCode.kode5?.code} ({parsedCurrentFormCode.kode5?.label})
+                          </span>
+                          <span>.</span>
+                          <span className="px-1.5 py-0.5 bg-rose-100/80 rounded text-rose-900 font-bold" title="Kode 6: Tahun Perolehan">
+                            K6: {parsedCurrentFormCode.kode6?.code} ({parsedCurrentFormCode.kode6?.fullYear})
                           </span>
                           <span>-</span>
-                          <span className="px-1.5 py-0.5 bg-cyan-100/80 rounded text-cyan-900 font-bold" title="Kode 6: Nomor Urut">
-                            K6: {parsedCurrentFormCode.sequenceNumber}
+                          <span className="px-1.5 py-0.5 bg-cyan-100/80 rounded text-cyan-900 font-bold" title="Kode 7: Nomor Registrasi">
+                            K7: {parsedCurrentFormCode.kode7?.sequenceStr}
                           </span>
                         </div>
                       </div>
@@ -1359,7 +1389,7 @@ export default function FixedAssets({
                         setIsAutoGenerateCode(false);
                       }
                     }}
-                    placeholder="Contoh: BMN03.INF04.26-001"
+                    placeholder="Contoh: BMN1.03.INF07.26-001"
                     className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm font-mono font-bold text-slate-900 border border-slate-200 focus:ring-2 focus:ring-blue-500/30"
                   />
                   <p className="mt-1 text-[10px] text-slate-500">
@@ -1450,7 +1480,7 @@ export default function FixedAssets({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Lokasi Penempatan * <span className="normal-case font-normal text-[11px] text-amber-800">(Terintegrasi Kode 2)</span>
+                    Lokasi Penempatan * <span className="normal-case font-normal text-[11px] text-amber-800">(Terintegrasi Kode 3)</span>
                   </label>
                   <LocationAutoComplete
                     value={formLocation}
@@ -1458,6 +1488,10 @@ export default function FixedAssets({
                       setFormLocation(val);
                       if (matched) {
                         setFormArea(matched.region);
+                        const rooms = getLocationRoomDetails(matched);
+                        if (rooms.length > 0 && !rooms.some(r => r.name.toLowerCase() === formRoom.trim().toLowerCase())) {
+                          setFormRoom('');
+                        }
                       }
                     }}
                     locations={configuredLocations}
@@ -1465,29 +1499,74 @@ export default function FixedAssets({
                     required
                   />
                   <p className="mt-1 text-[11px] text-gray-500">
-                    Kategori lokasi terhubung otomatis ke segmen Kode 2 (01-11).
+                    Terhubung ke segmen Kode 3 (01-40) di bawah Zona Kawasan (Kode 2).
                   </p>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Wilayah / Area *</label>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Wilayah / Zona * <span className="normal-case font-normal text-[11px] text-emerald-700">(Terintegrasi Kode 2)</span>
+                  </label>
                   <select 
                     value={formArea}
                     onChange={e => setFormArea(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-200 font-semibold text-slate-800 cursor-pointer"
                   >
-                    <option value="">-- Pilih Wilayah Area --</option>
-                    <option value="Wilayah Utara">Wilayah Utara</option>
-                    <option value="Wilayah Selatan">Wilayah Selatan</option>
-                    <option value="Wilayah Barat">Wilayah Barat</option>
-                    <option value="Wilayah Timur">Wilayah Timur</option>
-                    <option value="Wilayah Pusat">Wilayah Pusat</option>
+                    <option value="">-- Pilih Wilayah Zona --</option>
+                    <option value="Wilayah Barat">Wilayah Barat (Kode 1)</option>
+                    <option value="Wilayah Pusat">Wilayah Pusat (Kode 2)</option>
+                    <option value="Wilayah Selatan">Wilayah Selatan (Kode 3)</option>
+                    <option value="Wilayah Timur">Wilayah Timur (Kode 4)</option>
+                    <option value="Wilayah Utara">Wilayah Utara (Kode 5)</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Kategori Aset <span className="normal-case font-normal text-[11px] text-amber-800">(Terintegrasi Kode 3)</span>
+                    Detail Ruangan <span className="normal-case font-normal text-[11px] text-slate-400">(Opsional)</span>
+                  </label>
+                  <input 
+                    type="text"
+                    value={formRoom}
+                    onChange={e => setFormRoom(e.target.value)}
+                    placeholder="Pilih atau ketik ruangan (mis: Ruang Server, Lobby)..."
+                    className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-200"
+                  />
+                  {matchedFormRooms.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {matchedFormRooms.map(rm => {
+                        const isSelected = formRoom.trim().toLowerCase() === rm.name.toLowerCase();
+                        return (
+                          <button
+                            key={rm.id}
+                            type="button"
+                            onClick={() => setFormRoom(isSelected ? '' : rm.name)}
+                            title={[rm.name, rm.floorOrArea, rm.code, rm.description].filter(Boolean).join(' • ')}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                            }`}
+                          >
+                            <span>{rm.name}</span>
+                            {rm.floorOrArea && (
+                              <span className={`text-[9px] font-semibold ${isSelected ? 'text-indigo-100' : 'text-sky-700'}`}>
+                                • {rm.floorOrArea}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Jika diisi, titik ruangan ini akan ditampilkan di label QR tagging aset.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Kategori Aset <span className="normal-case font-normal text-[11px] text-amber-800">(Terintegrasi Kode 4)</span>
                   </label>
                   <select 
                     value={formCategory}
@@ -1525,7 +1604,7 @@ export default function FixedAssets({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Jenis Aset <span className="normal-case font-normal text-[11px] text-purple-800">(Terintegrasi Kode 4)</span>
+                    Jenis Aset <span className="normal-case font-normal text-[11px] text-purple-800">(Terintegrasi Kode 5)</span>
                   </label>
                   <select 
                     value={formType}
@@ -1560,7 +1639,7 @@ export default function FixedAssets({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Tanggal Perolehan <span className="normal-case font-normal text-[11px] text-rose-800">(Tahun = Kode 5)</span>
+                    Tanggal Perolehan <span className="normal-case font-normal text-[11px] text-rose-800">(Tahun = Kode 6)</span>
                   </label>
                   <input 
                     type="date" 
@@ -2309,6 +2388,11 @@ export default function FixedAssets({
                     <div>
                       <span className="text-[10px] font-bold text-slate-500 block uppercase">Lokasi Penempatan</span>
                       <span className="font-bold text-emerald-800">{summaryAssetToPrint.location}</span>
+                      {summaryAssetToPrint.room && (
+                        <span className="block text-[11px] font-semibold text-indigo-700 mt-0.5">
+                          Ruangan: {summaryAssetToPrint.room}
+                        </span>
+                      )}
                     </div>
                     <div>
                       <span className="text-[10px] font-bold text-slate-500 block uppercase">Kategori / Jenis</span>

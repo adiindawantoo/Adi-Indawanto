@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { MapPin, Check, ChevronDown, Compass } from 'lucide-react';
-import { ConfiguredLocation, DEFAULT_ASSET_LOCATIONS, TmiiRegionName } from '../types';
+import { ConfiguredLocation, getLocationRoomDetails, DEFAULT_ASSET_LOCATIONS, TmiiRegionName } from '../types';
 
 interface LocationAutoCompleteProps {
   value: string;
@@ -40,7 +40,8 @@ export default function LocationAutoComplete({
       id: `default-${idx}`,
       name: loc.name,
       region: loc.region,
-      category: loc.category,
+      rooms: loc.rooms || [],
+      roomDetails: loc.roomDetails || [],
       description: loc.description,
       latitude: loc.latitude,
       longitude: loc.longitude,
@@ -56,8 +57,11 @@ export default function LocationAutoComplete({
     const term = value.toLowerCase().trim();
     return activeLocations.filter(loc => 
       loc.name.toLowerCase().includes(term) ||
-      (loc.category && loc.category.toLowerCase().includes(term)) ||
-      loc.region.toLowerCase().includes(term)
+      loc.region.toLowerCase().includes(term) ||
+      getLocationRoomDetails(loc).some(r =>
+        r.name.toLowerCase().includes(term) ||
+        (r.floorOrArea && r.floorOrArea.toLowerCase().includes(term))
+      )
     );
   }, [activeLocations, value]);
 
@@ -118,7 +122,7 @@ export default function LocationAutoComplete({
       <datalist id={`${inputId}-datalist`}>
         {activeLocations.map(loc => (
           <option key={loc.id || loc.name} value={loc.name}>
-            {loc.category ? `[${loc.category}] ` : ''}{loc.region}
+            {loc.region}
           </option>
         ))}
       </datalist>
@@ -157,11 +161,14 @@ export default function LocationAutoComplete({
                       <span>GPS</span>
                     </span>
                   )}
-                  {loc.category && (
-                    <span className="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-slate-100 text-slate-700">
-                      {loc.category}
-                    </span>
-                  )}
+                  {(() => {
+                    const roomCount = getLocationRoomDetails(loc).length;
+                    return roomCount > 0 ? (
+                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-indigo-100 text-indigo-800">
+                        {roomCount} Ruang
+                      </span>
+                    ) : null;
+                  })()}
                   <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 text-amber-800">
                     {loc.region}
                   </span>

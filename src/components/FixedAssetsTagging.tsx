@@ -42,6 +42,8 @@ export default function FixedAssetsTagging({ assets, theme }: FixedAssetsTagging
       const matchesSearch = 
         asset.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
         asset.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (asset.location && asset.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (asset.room && asset.room.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (asset.brand && asset.brand.toLowerCase().includes(searchTerm.toLowerCase()));
 
       const matchesLocation = locationFilter === 'Semua' || asset.location === locationFilter;
@@ -384,8 +386,13 @@ export default function FixedAssetsTagging({ assets, theme }: FixedAssetsTagging
                           <div>
                             <div className="font-mono text-[10px] font-black text-slate-500">{asset.code}</div>
                             <div className="text-xs font-bold text-slate-900 truncate max-w-[220px] md:max-w-[320px]">{asset.name}</div>
-                            <div className="flex items-center gap-2 mt-1">
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
                               <span className="text-[9px] text-slate-400 font-bold">{asset.location || '-'}</span>
+                              {asset.room && (
+                                <span className="inline-block px-1.5 py-0.5 rounded text-[8px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                  {asset.room}
+                                </span>
+                              )}
                               <span className={`inline-block px-1.5 py-0.5 rounded text-[8px] font-bold ${
                                 asset.classification === 'LVA' ? 'bg-purple-50 text-purple-600 border border-purple-100' : 'bg-blue-50 text-blue-600 border border-blue-100'
                               }`}>
@@ -456,9 +463,11 @@ export default function FixedAssetsTagging({ assets, theme }: FixedAssetsTagging
                 ) : (
                   <div className="flex-1 overflow-y-auto max-h-[550px] space-y-4 pr-1 flex flex-col items-center">
                     {selectedAssets.map(asset => {
-                      const displayLocation = asset.location 
-                        ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
-                        : 'Lokasi TMII';
+                      const displayLocation = asset.room && asset.room.trim()
+                        ? asset.room.trim()
+                        : (asset.location
+                            ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
+                            : 'Lokasi TMII');
 
                       const is50x20 = paperSize === '50x20';
                       const qrSrc = qrCodeMap[asset.code] || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(asset.code)}`;
@@ -649,9 +658,11 @@ export default function FixedAssetsTagging({ assets, theme }: FixedAssetsTagging
           }
         `}</style>
         {selectedAssets.map(asset => {
-          const displayLocation = asset.location 
-            ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
-            : 'Lokasi TMII';
+          const displayLocation = asset.room && asset.room.trim()
+            ? asset.room.trim()
+            : (asset.location
+                ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
+                : 'Lokasi TMII');
 
           const is50x20 = paperSize === '50x20';
           const qrSrc = qrCodeMap[asset.code] || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(asset.code)}`;

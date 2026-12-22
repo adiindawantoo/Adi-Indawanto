@@ -89,9 +89,11 @@ export async function generateAssetTagPDF(
 
     const qrDataUrl = await generateQrDataUrl(asset.code);
 
-    const displayLocation = asset.location 
-      ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
-      : 'Lokasi TMII';
+    const displayLocation = asset.room && asset.room.trim()
+      ? asset.room.trim()
+      : (asset.location
+          ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
+          : 'Lokasi TMII');
 
     // Borderless: Outer border removed for clean die-cut thermal roll sticker printing
 
@@ -225,9 +227,11 @@ export async function generatePrintableHtml(
   const labelsHtml = await Promise.all(
     assets.map(async (asset) => {
       const qrDataUrl = await generateQrDataUrl(asset.code);
-      const displayLocation = asset.location 
-        ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
-        : 'Lokasi TMII';
+      const displayLocation = asset.room && asset.room.trim()
+        ? asset.room.trim()
+        : (asset.location
+            ? (asset.location.toLowerCase().startsWith('lokasi') ? asset.location : `Lokasi ${asset.location}`)
+            : 'Lokasi TMII');
 
       return `
         <div class="sticker-page">

@@ -30,6 +30,7 @@ import {
   AllowedEmail,
   ConfiguredLocation,
   ConfiguredCategory,
+  RoomDetail,
   DEFAULT_ASSET_LOCATIONS,
   DEFAULT_ASSET_CATEGORIES,
   TmiiRegionName,
@@ -54,7 +55,15 @@ import {
   Menu,
   AlertTriangle,
   ChevronRight,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Sun,
+  Moon,
+  MapPin,
+  QrCode,
+  ClipboardCheck,
+  ArrowLeftRight,
+  Wrench,
+  TrendingDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -185,12 +194,25 @@ export default function App() {
     }
   }, [toastMessage]);
 
-  // Theme state
+  // Theme state (5 Indonesian cultural themes)
   const [currentTheme, setCurrentTheme] = useState<AppTheme>(() => {
     const saved = localStorage.getItem('tmii_app_theme');
     const found = APP_THEMES.find(t => t.id === saved);
     return found || APP_THEMES[0];
   });
+
+  // Light / Dark studio mode state (toggled in header, exact match to video)
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('tmii_dark_mode') === 'true';
+  });
+
+  // Header popover states
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [hoveredRailId, setHoveredRailId] = useState<string | null>(null);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   const handleThemeChange = (themeId: string) => {
     const found = APP_THEMES.find(t => t.id === themeId);
@@ -200,18 +222,34 @@ export default function App() {
     }
   };
 
-  // Ensure dark mode class and storage are cleaned up
+  // Sync dark mode class on root html element (Tailwind v4 @custom-variant dark)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('tmii_dark_mode');
-      document.documentElement.classList.remove('dark');
-      document.documentElement.style.removeProperty('--dark-bg-base');
-      document.documentElement.style.removeProperty('--dark-glass-bg');
-      document.documentElement.style.removeProperty('--dark-glass-border');
-      document.documentElement.style.removeProperty('--dark-card-bg');
-      document.documentElement.style.removeProperty('--dark-card-border');
-      document.documentElement.style.removeProperty('--dark-panel-bg');
-    }
+    if (typeof window === 'undefined') return;
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    localStorage.setItem('tmii_dark_mode', String(isDarkMode));
+  }, [isDarkMode]);
+
+  // Sync active cultural theme CSS variables globally
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const root = document.documentElement;
+    root.style.setProperty('--theme-primary', currentTheme.primaryColor);
+    root.style.setProperty('--theme-dark', currentTheme.darkAccent);
+    root.style.setProperty('--theme-soft', `${currentTheme.primaryColor}18`);
+  }, [currentTheme]);
+
+  // Close header popovers on outside click
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setIsThemeMenuOpen(false);
+      }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setIsProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
   useEffect(() => {
@@ -684,20 +722,54 @@ export default function App() {
     }
   };
 
+  const sanitizeRoomDetails = (details?: RoomDetail[]): Record<string, string>[] => {
+    if (!Array.isArray(details)) return [];
+    const seen = new Set<string>();
+    const out: Record<string, string>[] = [];
+    details.forEach((rd, idx) => {
+      const name = (rd?.name || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const item: Record<string, string> = {
+        id: (rd.id || `room-${Date.now()}-${idx}`).trim(),
+        name
+      };
+      if (rd.floorOrArea && rd.floorOrArea.trim()) {
+        item.floorOrArea = rd.floorOrArea.trim();
+      }
+      if (rd.code && rd.code.trim()) {
+        item.code = rd.code.trim();
+      }
+      if (rd.description && rd.description.trim()) {
+        item.description = rd.description.trim();
+      }
+      out.push(item);
+    });
+    return out;
+  };
+
   // -- Location Settings --
   const handleAddLocation = async (
     name: string,
     region: TmiiRegionName,
-    category?: string,
+    rooms: string[] = [],
     description?: string,
     latitude?: number,
-    longitude?: number
+    longitude?: number,
+    roomDetails?: RoomDetail[]
   ) => {
     try {
+      const sanitizedDetails = sanitizeRoomDetails(roomDetails);
+      const cleanRooms = sanitizedDetails.length > 0
+        ? sanitizedDetails.map(d => d.name)
+        : (Array.isArray(rooms) ? rooms.map(r => r.trim()).filter(Boolean) : []);
       const data: Record<string, any> = {
         name: name.trim(),
         region,
-        category: category?.trim() || 'Area Makro TMII',
+        rooms: cleanRooms,
+        roomDetails: sanitizedDetails,
         description: description?.trim() || '',
         createdAt: new Date().toISOString()
       };
@@ -717,18 +789,26 @@ export default function App() {
     id: string,
     name: string,
     region: TmiiRegionName,
-    category?: string,
+    rooms: string[] = [],
     description?: string,
     latitude?: number,
-    longitude?: number
+    longitude?: number,
+    roomDetails?: RoomDetail[]
   ) => {
     try {
+      const sanitizedDetails = roomDetails !== undefined ? sanitizeRoomDetails(roomDetails) : undefined;
+      const cleanRooms = sanitizedDetails && sanitizedDetails.length > 0
+        ? sanitizedDetails.map(d => d.name)
+        : (Array.isArray(rooms) ? rooms.map(r => r.trim()).filter(Boolean) : []);
       const data: Record<string, any> = {
         name: name.trim(),
         region,
-        category: category?.trim() || 'Area Makro TMII',
+        rooms: cleanRooms,
         description: description?.trim() || ''
       };
+      if (sanitizedDetails !== undefined) {
+        data.roomDetails = sanitizedDetails;
+      }
       if (typeof latitude === 'number' && !isNaN(latitude)) {
         data.latitude = latitude;
       } else {
@@ -753,6 +833,45 @@ export default function App() {
     }
   };
 
+  const handleSaveLocationRooms = async (loc: ConfiguredLocation, roomDetails: RoomDetail[]) => {
+    try {
+      const sanitizedDetails = sanitizeRoomDetails(roomDetails);
+      const cleanRooms = sanitizedDetails.map(d => d.name);
+
+      // Check if this location already exists in Firestore (even if caller passed a default-* id)
+      const existingDoc = !loc.id.startsWith('default-')
+        ? assetLocations.find(l => l.id === loc.id)
+        : assetLocations.find(l => l.name.toLowerCase().trim() === loc.name.toLowerCase().trim());
+
+      if (existingDoc && !existingDoc.id.startsWith('default-')) {
+        await updateDoc(doc(db, 'asset_location', existingDoc.id), {
+          rooms: cleanRooms,
+          roomDetails: sanitizedDetails,
+          updatedAt: new Date().toISOString()
+        });
+      } else {
+        const data: Record<string, any> = {
+          name: loc.name.trim(),
+          region: loc.region,
+          rooms: cleanRooms,
+          roomDetails: sanitizedDetails,
+          description: loc.description?.trim() || '',
+          createdAt: new Date().toISOString()
+        };
+        if (typeof loc.latitude === 'number' && !isNaN(loc.latitude)) {
+          data.latitude = loc.latitude;
+        }
+        if (typeof loc.longitude === 'number' && !isNaN(loc.longitude)) {
+          data.longitude = loc.longitude;
+        }
+        await addDoc(collection(db, 'asset_location'), data);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `asset_location/${loc.id}`);
+      throw err;
+    }
+  };
+
   const handleDeleteLocation = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'asset_location', id));
@@ -769,7 +888,7 @@ export default function App() {
           const data: Record<string, any> = {
             name: item.name,
             region: item.region,
-            category: item.category,
+            rooms: item.rooms || [],
             description: item.description || '',
             createdAt: new Date().toISOString()
           };
@@ -777,10 +896,9 @@ export default function App() {
           if (typeof item.longitude === 'number') data.longitude = item.longitude;
           await addDoc(collection(db, 'asset_location'), data);
         } else if (!existing.id.startsWith('default-')) {
-          // Update existing Firestore document to calibrated satellite coordinates and metadata
+          // Update existing Firestore document to calibrated satellite coordinates and region metadata (keep existing rooms intact)
           const updateData: Record<string, any> = {
             region: item.region,
-            category: item.category,
             updatedAt: new Date().toISOString()
           };
           if (typeof item.latitude === 'number') updateData.latitude = item.latitude;
@@ -920,610 +1038,601 @@ export default function App() {
     );
   }
 
-  // Beautiful Apple Liquid Glass Loading Screen
+  // Studio Loading Screen
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen w-full bg-[#F6F8FC] text-slate-800 font-sans relative overflow-hidden" id="loading-screen">
-        <BatikBackground themeId="jawa" />
-        <div className="relative flex flex-col items-center z-10 text-center px-8 py-10 apple-glass rounded-[32px] max-w-sm w-full mx-4 shadow-2xl">
-          <div className="relative w-16 h-16 mb-6 flex items-center justify-center">
-            {/* Specular Liquid Glowing Rings */}
-            <div className="absolute inset-0 rounded-full border-4 border-slate-200/60"></div>
-            <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-[#0B6B5D] animate-spin"></div>
-            <div className="w-8 h-8 rounded-full bg-emerald-500/10 blur-xs"></div>
+      <div className="flex flex-col items-center justify-center min-h-screen w-full bg-[#F4F4F2] dark:bg-[#0C0C0D] text-neutral-900 dark:text-neutral-100 font-sans relative overflow-hidden" id="loading-screen">
+        <BatikBackground themeId={currentTheme.id} />
+        <div className="relative flex flex-col items-center z-10 text-center px-8 py-10 studio-card max-w-sm w-full mx-4">
+          <div className="relative w-14 h-14 mb-5 flex items-center justify-center">
+            <div className="absolute inset-0 rounded-full border-2 border-black/10 dark:border-white/15"></div>
+            <div
+              className="absolute inset-0 rounded-full border-2 border-transparent animate-spin"
+              style={{ borderTopColor: currentTheme.primaryColor }}
+            ></div>
+            <TmiiLogo height="1.8rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
           </div>
-          <div className="mb-4 p-3.5 bg-white/60 backdrop-blur-md rounded-2xl border border-white/80 shadow-xs">
-            <TmiiLogo height="3.5rem" color="#0B6B5D" className="mx-auto" />
-          </div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 font-display">
+          <h2 className="text-lg font-bold tracking-tight font-display">
             TMII Asset Management
           </h2>
-          <div className="mt-2 text-xs font-semibold text-slate-500 tracking-wider flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-            <span>Memuat sistem visionOS...</span>
-          </div>
+          <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+            Menyiapkan ruang kerja &amp; data kawasan...
+          </p>
         </div>
       </div>
     );
   }
 
-  // Login screen: Apple VisionOS Spatial Glassmorphism Portal
+  // Editorial Studio Login Screen (preserving TMII logo & 5 cultural motifs)
   if (!currentUser) {
     return (
-      <div className="w-full min-h-screen bg-[#F6F8FC] flex flex-col lg:flex-row text-slate-800 font-sans relative overflow-hidden" id="auth-screen">
-        
-        {/* LEFT COMPONENT: Apple VisionOS Spatial Dark Glass Canvas */}
-        <div className="hidden lg:flex flex-col justify-between w-1/2 min-h-screen relative overflow-hidden bg-gradient-to-br from-[#051812] via-[#092B21] to-[#03100B] p-10 xl:p-14 text-white shadow-2xl border-r border-white/10 shrink-0" id="auth-cultural-banner">
-          
-          {/* Spatial Ambient Liquid Caustics & Glowing Nodes */}
-          <div className="absolute -top-32 -left-32 w-[500px] h-[500px] bg-emerald-500/20 rounded-full blur-[140px] pointer-events-none"></div>
-          <div className="absolute top-1/3 -right-24 w-[450px] h-[450px] bg-[#D4AF37]/15 rounded-full blur-[130px] pointer-events-none"></div>
-          <div className="absolute -bottom-32 left-1/4 w-[550px] h-[550px] bg-emerald-600/15 rounded-full blur-[150px] pointer-events-none"></div>
-
-          {/* Floating Batik Cultural Background Overlay showcasing 5 islands */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-20">
-            <div className="absolute -top-12 -left-12 rotate-12">
-              <BatikSongket size={320} color="#D4AF37" />
-            </div>
-            <div className="absolute top-1/4 -right-16 -rotate-12">
-              <BatikKawung size={320} color="#D4AF37" />
-            </div>
-            <div className="absolute top-1/2 left-8 rotate-12">
-              <BatikDayak size={280} color="#E5C158" />
-            </div>
-            <div className="absolute bottom-12 left-10 rotate-45">
-              <BatikToraja size={280} color="#E5C158" />
-            </div>
-            <div className="absolute -bottom-14 -right-12 -rotate-6">
-              <BatikAsmat size={300} color="#D4AF37" />
-            </div>
+      <div className="w-full min-h-screen bg-[#F4F4F2] dark:bg-[#0C0C0D] flex flex-col lg:flex-row text-neutral-900 dark:text-neutral-100 font-sans relative overflow-hidden" id="auth-screen">
+        {/* Left Obsidian Showcase Panel */}
+        <div className="hidden lg:flex flex-col justify-between w-[48%] min-h-screen relative overflow-hidden bg-[#101012] p-12 xl:p-16 text-white shrink-0" id="auth-cultural-banner">
+          <div
+            className="absolute -bottom-40 -left-32 w-[520px] h-[520px] rounded-full blur-[160px] opacity-35 pointer-events-none transition-colors duration-700"
+            style={{ backgroundColor: currentTheme.primaryColor }}
+          />
+          <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.08]">
+            <div className="absolute -top-10 -left-10 rotate-12"><BatikSongket size={260} color="#F3E5AB" /></div>
+            <div className="absolute top-1/4 -right-12 -rotate-12"><BatikKawung size={260} color="#F3E5AB" /></div>
+            <div className="absolute top-1/2 left-10 rotate-12"><BatikDayak size={220} color="#F3E5AB" /></div>
+            <div className="absolute bottom-14 left-12 rotate-45"><BatikToraja size={220} color="#F3E5AB" /></div>
+            <div className="absolute -bottom-10 -right-10 -rotate-6"><BatikAsmat size={240} color="#F3E5AB" /></div>
           </div>
 
-          {/* Top Banner Tag: Frosted Glass Capsule */}
           <div className="z-10 flex items-center justify-between">
-            <span className="bg-white/10 backdrop-blur-xl text-[#F3E5AB] border border-white/20 px-5 py-2 text-xs font-bold tracking-widest rounded-full uppercase flex items-center gap-2 shadow-lg shadow-black/20">
-              <BatikKawung size={16} color="#D4AF37" />
-              TAMAN MINI INDONESIA INDAH
-            </span>
-            <span className="text-xs font-bold text-[#F3E5AB] tracking-widest uppercase flex items-center gap-2 bg-white/10 backdrop-blur-xl border border-[#D4AF37]/40 px-4 py-1.5 rounded-full shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-[#D4AF37] animate-ping"></span>
-              PESONA NUSANTARA
+            <div className="flex items-center gap-3">
+              <TmiiLogo height="2.4rem" color="#FFFFFF" />
+              <span className="text-sm font-display font-bold tracking-tight">TMII</span>
+            </div>
+            <span className="text-[11px] font-mono text-white/55 tracking-wide">
+              Taman Mini Indonesia Indah
             </span>
           </div>
 
-          {/* Main Hero Content */}
-          <div className="z-10 my-auto space-y-7 max-w-xl">
-            <div className="inline-flex items-center gap-3 bg-white/10 backdrop-blur-2xl p-5 rounded-3xl border border-white/25 shadow-2xl apple-liquid-rim">
-              <TmiiLogo height="4.5rem" color="#ffffff" />
-            </div>
-
-            <div className="space-y-3">
-              <span className="text-xs font-black uppercase tracking-widest text-[#D4AF37] block">
-                Portal Terpadu Manajemen Kawasan
-              </span>
-              <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight text-white leading-tight font-display drop-shadow-md">
-                Sistem Terpadu <br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#F3E5AB] via-[#D4AF37] to-[#E5C158]">
-                  Manajemen Aset
-                </span>
-              </h1>
-            </div>
-
-            <p className="text-sm xl:text-base text-slate-200/90 leading-relaxed font-normal max-w-lg">
-              Mendukung pelestarian, pencatatan, dan pemeliharaan seluruh aset Taman Mini Indonesia Indah secara presisi dalam ekosistem Apple VisionOS Glassmorphism.
+          <div className="z-10 my-auto space-y-6 max-w-lg">
+            <h1 className="text-4xl xl:text-[50px] font-display font-bold tracking-tight leading-[1.08] text-white">
+              Kendali aset kawasan dalam satu ruang kerja.
+            </h1>
+            <p className="text-sm xl:text-[15px] text-white/60 leading-relaxed max-w-md">
+              Pencatatan, pemantauan kondisi, pelaporan kerusakan, dan pemetaan seluruh aset tetap, satwa, CCTV, MEP, serta koleksi museum secara real-time.
             </p>
+
+            {/* 5 Cultural Theme Quick Preview Selector */}
+            <div className="pt-3 flex items-center gap-2">
+              {APP_THEMES.map(tTheme => {
+                const isActive = currentTheme.id === tTheme.id;
+                return (
+                  <button
+                    key={tTheme.id}
+                    type="button"
+                    onClick={() => handleThemeChange(tTheme.id)}
+                    title={tTheme.name}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer border ${
+                      isActive
+                        ? 'bg-white text-neutral-950 border-white scale-105'
+                        : 'bg-white/8 border-white/15 text-white/65 hover:bg-white/15'
+                    }`}
+                  >
+                    {tTheme.id === 'sumatera' && <BatikSongket size={16} color={isActive ? tTheme.primaryColor : 'currentColor'} />}
+                    {tTheme.id === 'jawa' && <BatikKawung size={16} color={isActive ? tTheme.primaryColor : 'currentColor'} />}
+                    {tTheme.id === 'kalimantan' && <BatikDayak size={16} color={isActive ? tTheme.primaryColor : 'currentColor'} />}
+                    {tTheme.id === 'sulawesi' && <BatikToraja size={16} color={isActive ? tTheme.primaryColor : 'currentColor'} />}
+                    {tTheme.id === 'papua' && <BatikAsmat size={16} color={isActive ? tTheme.primaryColor : 'currentColor'} />}
+                  </button>
+                );
+              })}
+              <span className="ml-2 text-[11px] text-white/45">{currentTheme.name}</span>
+            </div>
           </div>
 
-          {/* Footer Copyright */}
-          <div className="z-10 pt-5 border-t border-white/15 flex items-center justify-between text-xs text-slate-300/80 font-medium">
+          <div className="z-10 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-white/45">
             <span>&copy; 2026 PT Bhumi Visatanda Indonesia</span>
-            <span className="text-[#D4AF37] font-bold">Taman Mini Indonesia Indah</span>
+            <span className="font-mono">{currentTime.toLocaleTimeString('id-ID')} WIB</span>
           </div>
         </div>
 
-        {/* RIGHT COMPONENT: Liquid Glass Workspace with Ambient Caustics */}
-        <div className="flex-1 flex flex-col justify-between p-8 sm:p-12 xl:p-16 min-h-screen overflow-y-auto bg-gradient-to-b from-[#F6F8FC] via-[#EDF2FA] to-[#F6F8FC] relative z-10" id="auth-workspace">
-          {/* Subtle Cultural Batik background with ambient caustics */}
-          <BatikBackground themeId="terracotta" />
+        {/* Right Sign-in Surface */}
+        <div className="flex-1 flex flex-col justify-between p-6 sm:p-12 xl:p-16 min-h-screen relative z-10" id="auth-workspace">
+          <BatikBackground themeId={currentTheme.id} />
 
-          {/* Top header with Live Clock in VisionOS Glass Capsule */}
-          <div className="flex items-center justify-between z-10 w-full mb-6" id="auth-header">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-xs sm:text-sm font-bold text-slate-700 tracking-wide">
-                Portal Resmi TMII
-              </span>
+          <div className="flex items-center justify-between z-10 w-full" id="auth-header">
+            <div className="flex items-center gap-2.5 lg:hidden">
+              <TmiiLogo height="2.2rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
+              <span className="text-sm font-display font-bold tracking-tight">TMII</span>
+            </div>
+            <div className="hidden lg:block text-xs font-medium text-neutral-500 dark:text-neutral-400">
+              Portal Resmi Manajemen Aset
             </div>
 
-            <div className="text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-2.5 apple-glass px-5 py-2.5 rounded-full shadow-sm">
-              <Clock size={15} className="text-[#0B6B5D]" />
-              <span>{currentTime.toLocaleTimeString('id-ID')} WIB</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsDarkMode(!isDarkMode)}
+              className="w-9 h-9 rounded-full bg-white dark:bg-[#1A1A1E] border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center text-neutral-700 dark:text-neutral-200 hover:opacity-80 transition-opacity cursor-pointer"
+              title={isDarkMode ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Ganti Mode Tema"
+            >
+              {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
           </div>
 
-          {/* Middle Login Card in Floating Apple Liquid Glass */}
-          <div className="max-w-lg w-full mx-auto my-auto py-8 flex flex-col items-center z-10" id="auth-content">
-            <motion.div 
-              initial={{ opacity: 0, y: 15 }}
+          <div className="max-w-md w-full mx-auto my-auto py-8 z-10" id="auth-content">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 180 }}
-              className="w-full apple-glass-card rounded-[36px] p-8 sm:p-11 text-center space-y-7 relative overflow-hidden shadow-[0_30px_70px_rgba(15,23,42,0.1)] border border-white/80"
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full studio-card p-8 sm:p-10 space-y-6"
             >
-              {/* Subtle top golden line decorative border */}
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#0F382C] via-[#D4AF37] to-[#0F382C]"></div>
-
-              <div className="flex flex-col items-center pt-2">
-                {/* TMII Logo Preserved in Frosted Specular Glass Container */}
-                <div className="mb-5 p-4 apple-glass rounded-2xl shadow-inner border border-white/90">
-                  <TmiiLogo height="4.5rem" color="#0B6B5D" />
+              <div className="space-y-2 text-center">
+                <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-black/[0.03] dark:bg-white/[0.05] mb-2">
+                  <TmiiLogo height="3.2rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight font-display">
+                <h2 className="text-2xl font-display font-bold tracking-tight text-neutral-900 dark:text-white">
                   Masuk Portal Aset
                 </h2>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-sm mt-2 mx-auto font-medium">
-                  Sistem Informasi Pengelolaan Aset Terpadu Taman Mini Indonesia Indah.
+                <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                  Gunakan akun email resmi karyawan TMII yang terdaftar pada whitelist sistem.
                 </p>
               </div>
 
-              {/* Module Icons Badge Strip in Glass Capsule */}
-              <div className="flex items-center justify-center gap-3 py-2 px-4 apple-glass-pill rounded-full text-xs font-semibold text-slate-700">
-                <span>🏛️ Fixed Assets</span>
-                <span className="text-slate-300">·</span>
-                <span>🦜 Satwa</span>
-                <span className="text-slate-300">·</span>
-                <span>⚙️ MEP</span>
-                <span className="text-slate-300">·</span>
-                <span>📜 Museum</span>
-              </div>
-
-              {/* Error Notification */}
               {authError && (
-                <motion.div 
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="p-4 bg-red-50/90 backdrop-blur-md border border-red-200 text-red-700 rounded-2xl text-xs sm:text-sm text-left flex gap-3 items-start shadow-xs"
-                >
-                  <ShieldAlert size={20} className="text-red-500 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed font-medium">{authError}</span>
-                </motion.div>
+                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-rose-700 dark:text-rose-300 rounded-2xl text-xs flex gap-2.5 items-start">
+                  <ShieldAlert size={16} className="shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{authError}</span>
+                </div>
               )}
 
-              {/* Google Login Button: macOS Liquid Glass Button */}
-              <button 
+              <button
                 onClick={handleLogin}
-                className="w-full inline-flex items-center justify-center gap-3.5 bg-gradient-to-r from-[#0F382C] via-[#144A3A] to-[#0F382C] hover:from-[#144A3A] hover:to-[#1B634E] text-white font-bold py-4 px-8 rounded-2xl shadow-xl shadow-[#0F382C]/25 border border-white/30 hover:border-[#D4AF37] transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer text-base sm:text-lg apple-liquid-rim"
+                className="w-full inline-flex items-center justify-center gap-3 bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 hover:opacity-90 font-semibold py-3.5 px-6 rounded-full transition-opacity cursor-pointer text-sm shadow-sm"
                 id="google-signin-btn"
               >
-                <svg className="w-6 h-6 mr-1 fill-white" viewBox="0 0 24 24">
-                  <path d="M12.24 10.285V14.4h6.887c-.275 1.565-1.88 4.604-6.887 4.604-4.33 0-7.859-3.578-7.859-8s3.53-8 7.859-8c2.46 0 4.105 1.025 5.047 1.926l3.258-3.133C18.29 1.764 15.42 1 12.24 1 6.033 1 12.24 1 6.033 11.24 11.24 11.24c6.478 0 10.793-4.537 10.793-10.983 0-.743-.08-1.302-.178-1.859H12.24z"/>
+                <svg className="w-4.5 h-4.5 fill-current" viewBox="0 0 24 24">
+                  <path d="M12.24 10.285V14.4h6.887c-.275 1.565-1.88 4.604-6.887 4.604-4.33 0-7.859-3.578-7.859-8s3.53-8 7.859-8c2.46 0 4.105 1.025 5.047 1.926l3.258-3.133C18.29 1.764 15.42 1 12.24 1 6.033 1 12.24 1 6.033 11.24 11.24 11.24c6.478 0 10.793-4.537 10.793-10.983 0-.743-.08-1.302-.178-1.859H12.24z" />
                 </svg>
                 <span>Masuk dengan Google</span>
               </button>
 
-              <div className="relative flex py-2 items-center">
-                <div className="flex-grow border-t border-slate-200/80"></div>
-                <span className="flex-shrink mx-3 text-slate-400 text-[11px] font-bold uppercase tracking-wider">Akses Publik / Tamu</span>
-                <div className="flex-grow border-t border-slate-200/80"></div>
+              <div className="relative flex py-1 items-center">
+                <div className="flex-grow border-t border-black/[0.08] dark:border-white/[0.1]"></div>
+                <span className="shrink mx-3 text-neutral-400 text-[10px] font-semibold uppercase tracking-wider">Akses Publik</span>
+                <div className="flex-grow border-t border-black/[0.08] dark:border-white/[0.1]"></div>
               </div>
 
-              {/* Guest Report Portal Trigger Button in Frosted Glass */}
               <button
                 type="button"
                 onClick={() => setIsGuestPortalOpen(true)}
-                className="w-full inline-flex items-center justify-between p-3.5 apple-glass hover:bg-white text-slate-900 rounded-2xl border border-emerald-300/60 transition-all text-left cursor-pointer group shadow-xs"
+                className="w-full inline-flex items-center justify-between p-3.5 rounded-2xl bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors text-left cursor-pointer group"
                 id="btn-guest-report-portal"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#0B6B5D] text-white flex items-center justify-center shrink-0 shadow-md">
-                    <AlertTriangle size={18} />
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: currentTheme.primaryColor }}
+                  >
+                    <AlertTriangle size={16} />
                   </div>
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-emerald-900 transition-colors">
-                      Lapor Kerusakan / Pemindahan Aset
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
+                      Lapor Kerusakan / Pemindahan
                     </div>
-                    <div className="text-[11px] text-slate-500 font-medium">
-                      Akses Khusus Tamu & Pengunjung (Tanpa Perlu Login)
+                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                      Portal tamu tanpa login
                     </div>
                   </div>
                 </div>
-                <ChevronRight size={18} className="text-emerald-700 group-hover:translate-x-1 transition-transform shrink-0" />
+                <ChevronRight size={16} className="text-neutral-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </button>
-
-              <div className="text-xs text-slate-500 leading-relaxed pt-1 max-w-xs mx-auto font-medium">
-                Khusus akun Google Workspace / Email Resmi Karyawan TMII yang terdaftar dalam Whitelist Otorisasi.
-              </div>
             </motion.div>
           </div>
 
-          {/* Workspace Footer */}
-          <div className="text-center text-xs text-slate-500 font-semibold tracking-wide z-10 pt-4" id="auth-footer">
-            &copy; 2026 PT Bhumi Visatanda Indonesia · TMII Asset Management
+          <div className="text-center text-[11px] text-neutral-400 z-10" id="auth-footer">
+            &copy; 2026 PT Bhumi Visatanda Indonesia · TMII
           </div>
         </div>
       </div>
     );
   }
 
-  // Render authorized main dashboard in Apple Liquid Glass & macOS VisionOS style
+  // Navigation items for Top Horizontal Bar (matching video 00:00–00:06)
+  const topNavItems = [
+    { id: 'dashboard', label: 'Dashboard', count: null, match: activeTab === 'dashboard' },
+    { id: 'tasks', label: 'Tugas', count: tasks.length, match: activeTab === 'tasks' },
+    { id: 'fixed-assets', label: 'Aset Tetap', count: fixedAssets.length, match: activeTab.startsWith('fixed-assets') },
+    { id: 'animals', label: 'Satwa', count: animals.length, match: activeTab === 'animals' },
+    { id: 'cctv', label: 'CCTV', count: cctvs.length, match: activeTab === 'cctv' },
+    { id: 'mep', label: 'MEP', count: meps.length, match: activeTab === 'mep' },
+    { id: 'museum', label: 'Museum', count: museumCollections.length, match: activeTab === 'museum' }
+  ];
+
+  // Floating Left Dark Vertical Mini-Rail (exact match to video left dock)
+  const railItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, match: activeTab === 'dashboard' },
+    { id: 'tasks', label: 'Tugas & Board', icon: CheckSquare, match: activeTab === 'tasks' },
+    { id: 'fixed-assets', label: 'Aset Tetap', icon: Database, match: activeTab === 'fixed-assets' || activeTab === 'fixed-assets-depreciation' || activeTab === 'fixed-assets-maintenance' },
+    { id: 'fixed-assets-locations', label: 'Peta Sebaran', icon: MapPin, match: activeTab === 'fixed-assets-locations' },
+    { id: 'fixed-assets-tagging', label: 'Cetak Tagging', icon: QrCode, match: activeTab === 'fixed-assets-tagging' },
+    { id: 'fixed-assets-opname', label: 'Opname & Mutasi', icon: ClipboardCheck, match: activeTab === 'fixed-assets-opname' || activeTab === 'fixed-assets-mutation' },
+    { id: 'whitelist', label: 'Pengaturan', icon: SlidersHorizontal, match: activeTab === 'whitelist' }
+  ];
+
+  // Contextual sub-tabs whenever user is inside Fixed Assets domain
+  const fixedAssetSubTabs = [
+    { id: 'fixed-assets', label: 'Database', icon: Database },
+    { id: 'fixed-assets-depreciation', label: 'Depresiasi', icon: TrendingDown },
+    { id: 'fixed-assets-locations', label: 'Peta Sebaran', icon: MapPin },
+    { id: 'fixed-assets-maintenance', label: 'Maintenance', icon: Wrench },
+    { id: 'fixed-assets-tagging', label: 'Cetak Tagging', icon: QrCode },
+    { id: 'fixed-assets-mutation', label: 'Mutasi', icon: ArrowLeftRight },
+    { id: 'fixed-assets-opname', label: 'Stock Opname', icon: ClipboardCheck }
+  ];
+
+  const userInitials = (currentUser?.displayName || currentUser?.email || 'TM')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(w => w.charAt(0).toUpperCase())
+    .join('');
+
+  // Render authorized main app shell (Top Horizontal Bar + Floating Dark Left Mini-Rail)
   return (
-    <div 
-      className="min-h-screen flex-1 flex font-sans relative overflow-x-hidden transition-colors duration-500 bg-[#F6F8FC] text-slate-900" 
+    <div
+      className="min-h-screen flex-1 flex flex-col font-sans relative overflow-x-hidden transition-colors duration-200 bg-[#F4F4F2] dark:bg-[#0C0C0D] text-neutral-900 dark:text-neutral-100"
       id="main-layout"
     >
-      {/* Clean cultural background pattern with dynamic ambient caustics */}
+      {/* Ultra-subtle cultural motif background tuned to active theme */}
       <BatikBackground themeId={currentTheme.id} />
 
-      {/* FLOATING LEFT SIDEBAR FOR DESKTOP (Apple macOS Sequoia / VisionOS Spatial Sidebar) */}
-      <aside 
-        className="w-72 rounded-[28px] apple-glass flex flex-col shrink-0 hidden md:flex h-fit fixed top-3.5 left-3.5 z-30 transition-all duration-300 shadow-2xl border border-white/80 overflow-hidden" 
-        id="sidebar"
+      {/* 1. TOP HORIZONTAL NAVIGATION BAR (exact placement from reference video) */}
+      <header
+        className="sticky top-0 z-30 h-16 px-3.5 md:px-6 flex items-center justify-between gap-3 bg-[#F4F4F2]/88 dark:bg-[#0C0C0D]/88 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.07] no-print"
+        id="main-header"
       >
-        {/* Brand Header */}
-        <div className="p-6 pb-5 border-b border-white/60 shrink-0">
-          <div className="mb-3.5 p-2.5 rounded-2xl border shadow-xs inline-block bg-white/50 backdrop-blur-md border-white/80">
-            <TmiiLogo height="3.5rem" color={currentTheme.primaryColor} />
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-base font-extrabold tracking-tight block leading-tight font-display text-slate-900">
-              Manajemen Aset
-            </span>
-            <span className="bg-amber-100 text-amber-900 text-[9px] font-black px-2 py-0.5 rounded-full shrink-0 uppercase tracking-wider border border-amber-300/60">
+        {/* Left: Mobile Menu Button + TMII Logo */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(true)}
+            className="md:hidden w-9 h-9 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            title="Buka Menu Navigasi"
+            aria-label="Buka Menu Navigasi"
+          >
+            <Menu size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+          >
+            <TmiiLogo height="2.15rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
+            <span className="text-[15px] font-display font-bold tracking-tight text-neutral-900 dark:text-white whitespace-nowrap hidden sm:inline">
               TMII
             </span>
-          </div>
-          <p className="text-[10px] text-slate-400 font-bold mt-1 tracking-wider uppercase">Taman Mini Indonesia Indah</p>
+          </button>
         </div>
 
-        {/* Navigation links - locked to Pengaturan without scroll */}
-        <nav className="p-3 space-y-1" id="sidebar-nav">
-          {/* Dashboard and Tasks */}
-          {[
-            { id: 'dashboard', label: 'Dashboard Utama', icon: LayoutDashboard },
-            { id: 'tasks', label: 'Monitoring Tugas', icon: CheckSquare },
-          ].map(item => {
-            const isActive = activeTab === item.id;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id as any)}
-                className={`w-full flex items-center gap-3.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                  isActive 
-                    ? 'text-white shadow-lg border border-white/40' 
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                }`}
-                style={isActive ? { 
-                  backgroundColor: currentTheme.primaryColor, 
-                  boxShadow: `0 8px 20px -4px ${currentTheme.primaryColor}45` 
-                } : {}}
-              >
-                <Icon size={17} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
-          {/* Fixed Assets (Collapsible menu) */}
-          <div className="space-y-1">
+        {/* Center: Horizontal Navigation Tabs with animated layoutId dark pill */}
+        <nav
+          className="hidden lg:flex items-center gap-0.5 px-1 py-1 rounded-full bg-black/[0.035] dark:bg-white/[0.045] border border-black/[0.04] dark:border-white/[0.06] overflow-x-auto no-scrollbar max-w-[66vw]"
+          id="top-nav"
+          aria-label="Navigasi Utama"
+        >
+          {topNavItems.map(item => (
             <button
-              onClick={() => setIsFixedAssetsMenuOpen(!isFixedAssetsMenuOpen)}
-              className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                activeTab.startsWith('fixed-assets')
-                  ? 'bg-white/80 text-slate-950 border border-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950 hover:bg-white/70'
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id as any)}
+              className={`relative px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                item.match
+                  ? 'text-white dark:text-neutral-950 font-semibold'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white'
               }`}
             >
-              <div className="flex items-center gap-3.5">
-                <Database size={17} style={activeTab.startsWith('fixed-assets') ? { color: currentTheme.primaryColor } : {}} />
-                <span>Aset Tetap</span>
-              </div>
-              <span className="text-[10px] text-slate-400 font-extrabold transform transition-transform duration-250 shrink-0" style={{ transform: isFixedAssetsMenuOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}>
-                ▶
+              {item.match && (
+                <motion.span
+                  layoutId="top-nav-pill"
+                  transition={{ type: 'spring', stiffness: 430, damping: 34 }}
+                  className="absolute inset-0 rounded-full bg-[#111113] dark:bg-white shadow-xs"
+                />
+              )}
+              <span className="relative z-10">{item.label}</span>
+              {item.count !== null && item.count > 0 && (
+                <span
+                  className={`relative z-10 text-[10px] font-mono tabular-nums ${
+                    item.match ? 'text-white/65 dark:text-neutral-500' : 'text-neutral-400 dark:text-neutral-500'
+                  }`}
+                >
+                  {item.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        {/* Right: 5 Cultural Theme Popover + Light/Dark Toggle + User Avatar */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* 5 Cultural Themes Switcher Popover */}
+          <div className="relative" ref={themeMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsThemeMenuOpen(v => !v);
+                setIsProfileMenuOpen(false);
+              }}
+              className="h-9 px-2.5 sm:px-3 rounded-full bg-white dark:bg-[#17171A] border border-black/[0.08] dark:border-white/[0.1] flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer shrink-0"
+              title="Pilih Tema Budaya Nusantara"
+              aria-label="Pilih Tema Budaya"
+            >
+              <span className="flex items-center justify-center">
+                {currentTheme.id === 'sumatera' && <BatikSongket size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
+                {currentTheme.id === 'jawa' && <BatikKawung size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
+                {currentTheme.id === 'kalimantan' && <BatikDayak size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
+                {currentTheme.id === 'sulawesi' && <BatikToraja size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
+                {currentTheme.id === 'papua' && <BatikAsmat size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
+              </span>
+              <span className="hidden xl:inline capitalize text-[11.5px] font-semibold">
+                {currentTheme.id}
               </span>
             </button>
 
-            {/* Collapsible Submenus */}
-            {isFixedAssetsMenuOpen && (
-              <div className="pl-3 space-y-1 mt-1 border-l-2 ml-5 border-slate-200/60">
-                {[
-                  { id: 'fixed-assets', label: 'Database' },
-                  { id: 'fixed-assets-depreciation', label: 'Depresiasi & Nilai Buku' },
-                  { id: 'fixed-assets-locations', label: 'Peta Sebaran Aset' },
-                  { id: 'fixed-assets-maintenance', label: 'Pemeliharaan / Maintenance' },
-                  { id: 'fixed-assets-tagging', label: 'Cetak Tagging' },
-                  { id: 'fixed-assets-mutation', label: 'Pemindahan / Mutasi' },
-                  { id: 'fixed-assets-opname', label: 'Stock Opname' }
-                ].map(sub => {
-                  const isSubActive = activeTab === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      onClick={() => setActiveTab(sub.id as any)}
-                      className={`w-full text-left px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                        isSubActive
-                          ? 'text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                      }`}
-                      style={isSubActive ? { backgroundColor: currentTheme.primaryColor } : {}}
-                    >
-                      {sub.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <AnimatePresence>
+              {isThemeMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute right-0 mt-2 w-64 studio-card p-2 shadow-xl z-50"
+                >
+                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                    5 Tema Budaya Nusantara
+                  </div>
+                  <div className="space-y-1">
+                    {APP_THEMES.map(tTheme => {
+                      const active = currentTheme.id === tTheme.id;
+                      return (
+                        <button
+                          key={tTheme.id}
+                          type="button"
+                          onClick={() => {
+                            handleThemeChange(tTheme.id);
+                            setIsThemeMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-black/[0.06] dark:bg-white/[0.1] font-semibold text-neutral-950 dark:text-white'
+                              : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.06] text-neutral-600 dark:text-neutral-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-white"
+                              style={{ backgroundColor: tTheme.primaryColor }}
+                            >
+                              {tTheme.id === 'sumatera' && <BatikSongket size={14} color="#F5E6B8" />}
+                              {tTheme.id === 'jawa' && <BatikKawung size={14} color="#F5E6B8" />}
+                              {tTheme.id === 'kalimantan' && <BatikDayak size={14} color="#F5E6B8" />}
+                              {tTheme.id === 'sulawesi' && <BatikToraja size={14} color="#F5E6B8" />}
+                              {tTheme.id === 'papua' && <BatikAsmat size={14} color="#F5E6B8" />}
+                            </span>
+                            <span className="truncate">{tTheme.name}</span>
+                          </div>
+                          {active && (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: tTheme.primaryColor }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
-          {/* Other Menus */}
-          {[
-            { id: 'animals', label: 'Aset Satwa', icon: Heart },
-            { id: 'cctv', label: 'CCTV Keamanan', icon: Camera },
-            { id: 'mep', label: 'Aset MEP', icon: Settings2 },
-            { id: 'museum', label: 'Koleksi Museum', icon: BookOpen }
-          ].map(item => {
-            const isActive = activeTab === item.id;
-            const Icon = item.icon;
-            return (
+          {/* Light / Dark Mode Toggle (exact Moon/Sun circular button from video) */}
+          <button
+            type="button"
+            onClick={() => setIsDarkMode(!isDarkMode)}
+            className="w-9 h-9 rounded-full bg-white dark:bg-[#17171A] border border-black/[0.08] dark:border-white/[0.1] flex items-center justify-center text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer shrink-0"
+            title={isDarkMode ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+            aria-label="Ganti Mode Gelap atau Terang"
+          >
+            {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+
+          {/* User Avatar Dropdown (matching circular WR avatar in video) */}
+          <div className="relative" ref={profileMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsProfileMenuOpen(v => !v);
+                setIsThemeMenuOpen(false);
+              }}
+              className="w-9 h-9 rounded-full overflow-hidden border border-black/[0.1] dark:border-white/[0.14] bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 font-display font-bold text-xs flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity shrink-0"
+              title={currentUser?.displayName || currentUser?.email || 'Akun'}
+            >
+              {currentUser?.photoURL ? (
+                <img
+                  src={currentUser.photoURL}
+                  alt="Foto Profil"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span>{userInitials}</span>
+              )}
+            </button>
+
+            <AnimatePresence>
+              {isProfileMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute right-0 mt-2 w-64 studio-card p-2 shadow-xl z-50"
+                >
+                  <div className="px-3 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
+                      {currentUser?.displayName || 'Karyawan TMII'}
+                    </div>
+                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                      {currentUser?.email}
+                    </div>
+                    <div className="text-[10px] font-mono text-neutral-400 mt-1.5 flex items-center gap-1.5 tabular-nums">
+                      <Clock size={11} />
+                      <span>{currentTime.toLocaleTimeString('id-ID')} WIB</span>
+                    </div>
+                  </div>
+
+                  <div className="p-1 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCloudBackup();
+                        setIsProfileMenuOpen(false);
+                      }}
+                      disabled={isBackupLoading}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Cloud size={14} className={isBackupLoading ? 'animate-bounce' : ''} />
+                      <span>{isBackupLoading ? 'Mencadangkan...' : 'Backup Cloud'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSyncData();
+                        setIsProfileMenuOpen(false);
+                      }}
+                      disabled={isSyncLoading}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw size={14} className={isSyncLoading ? 'animate-spin' : ''} />
+                      <span>{isSyncLoading ? 'Menyinkronkan...' : 'Sinkron Firestore'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('whitelist');
+                        setIsProfileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+                    >
+                      <SlidersHorizontal size={14} />
+                      <span>Pengaturan Sistem</span>
+                    </button>
+                    <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProfileMenuOpen(false);
+                        setShowLogoutModal(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                    >
+                      <LogOut size={14} />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      </header>
+
+      {/* 2. FLOATING LEFT DARK VERTICAL MINI-RAIL (exact match to video 00:00–00:06) */}
+      <aside
+        className="hidden md:flex fixed left-4 top-1/2 -translate-y-1/2 z-30 studio-rail rounded-full p-2 flex-col items-center gap-1.5 no-print"
+        id="floating-mini-rail"
+        aria-label="Navigasi Cepat"
+      >
+        {railItems.map(item => {
+          const Icon = item.icon;
+          const isHovered = hoveredRailId === item.id;
+          return (
+            <div
+              key={item.id}
+              className="relative flex items-center"
+              onMouseEnter={() => setHoveredRailId(item.id)}
+              onMouseLeave={() => setHoveredRailId(null)}
+            >
               <button
-                key={item.id}
+                type="button"
                 onClick={() => setActiveTab(item.id as any)}
-                className={`w-full flex items-center gap-3.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                  isActive 
-                    ? 'text-white shadow-lg border border-white/40' 
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  item.match ? 'text-neutral-950' : 'text-white/60 hover:text-white'
                 }`}
-                style={isActive ? { 
-                  backgroundColor: currentTheme.primaryColor, 
-                  boxShadow: `0 8px 20px -4px ${currentTheme.primaryColor}45` 
-                } : {}}
+                aria-label={item.label}
               >
-                <Icon size={17} />
-                <span>{item.label}</span>
+                {item.match && (
+                  <motion.span
+                    layoutId="rail-active-circle"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-white shadow-sm"
+                  />
+                )}
+                <Icon size={17} className="relative z-10" />
               </button>
-            );
-          })}
-        </nav>
+
+              {/* Floating Pill Tooltip (exact match to "Workspace" tooltip at 00:04) */}
+              <AnimatePresence>
+                {isHovered && (
+                  <motion.div
+                    initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -4, scale: 0.96 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute left-full ml-3 px-3 py-1.5 rounded-full bg-[#111113] dark:bg-white text-white dark:text-neutral-950 text-[11px] font-semibold whitespace-nowrap shadow-xl pointer-events-none"
+                  >
+                    {item.label}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
       </aside>
 
-      {/* RIGHT MAIN CONTENT AREA */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen relative z-10 md:ml-[19.25rem]">
-        
-        {/* FLOATING GLASS HEADER BAR */}
-        <header 
-          className="mx-3 md:mx-6 mt-2.5 md:mt-3.5 mb-1.5 md:mb-2 px-3 md:px-5 py-2 md:py-3.5 apple-glass rounded-xl md:rounded-2xl flex items-center justify-between gap-2 z-20 shadow-md border border-white/80" 
-          id="main-header"
-        >
-          {/* Mobile Left Slot: Prominent Menu Trigger + Enlarged TMII Logo */}
-          <div className="flex items-center gap-3 min-w-0 flex-1 md:hidden">
-            <button 
-              type="button"
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-xl text-xs font-extrabold text-white shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
-              style={{ backgroundColor: currentTheme.primaryColor }}
-              title="Buka Menu Navigasi"
-              aria-label="Buka Menu Navigasi"
-            >
-              <Menu size={16} />
-              <span>Menu</span>
-            </button>
-            <div className="flex items-center min-w-0">
-              <TmiiLogo height="2.35rem" color={currentTheme.primaryColor} />
+      {/* Main Content Workspace Wrapper */}
+      <div className="flex-1 flex flex-col min-w-0 relative z-10 md:pl-[76px]">
+        {/* Contextual Sub-Tab Bar for Fixed Assets Modules */}
+        {activeTab.startsWith('fixed-assets') && (
+          <div className="px-3 md:px-7 pt-4 md:pt-5 max-w-[1400px] w-full mx-auto no-print">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-black/[0.045] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.07] overflow-x-auto no-scrollbar w-full sm:w-fit">
+              {fixedAssetSubTabs.map(sub => {
+                const active = activeTab === sub.id;
+                const Icon = sub.icon;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setActiveTab(sub.id as any)}
+                    className={`relative px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'text-neutral-950 font-semibold'
+                        : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="fixed-asset-subtab"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-full bg-white shadow-xs"
+                      />
+                    )}
+                    <Icon size={13} className="relative z-10" />
+                    <span className="relative z-10">{sub.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-
-          {/* Desktop header title */}
-          <div className="hidden md:flex items-center gap-3">
-            <h2 className="text-lg font-bold tracking-tight capitalize font-display text-slate-900">
-              {activeTab === 'dashboard' && 'Dashboard Utama'}
-              {activeTab === 'tasks' && 'Tugas & Monitoring Pekerjaan'}
-              {activeTab === 'fixed-assets' && 'Database Aset Tetap'}
-              {activeTab === 'fixed-assets-depreciation' && 'Depresiasi & Nilai Buku Aset'}
-              {activeTab === 'fixed-assets-maintenance' && 'Pemeliharaan & Maintenance Aset'}
-              {activeTab === 'fixed-assets-locations' && 'Lokasi & Peta Aset Interaktif'}
-              {activeTab === 'fixed-assets-tagging' && 'Cetak Tagging'}
-              {activeTab === 'fixed-assets-mutation' && 'Pemindahan & Mutasi BAST'}
-              {activeTab === 'fixed-assets-opname' && 'Stock Opname Aset'}
-              {activeTab === 'animals' && 'Aset Satwa & Fauna'}
-              {activeTab === 'cctv' && 'Sistem CCTV Keamanan Kawasan'}
-              {activeTab === 'mep' && 'Aset MEP & Utilitas'}
-              {activeTab === 'museum' && 'Koleksi Museum Nusantara'}
-              {activeTab === 'whitelist' && (isUserAdmin() ? 'Pengaturan Akses Sistem' : 'Pengaturan - Aturan Kode Aset')}
-            </h2>
-          </div>
-
-          {/* System Actions & Mobile Menu trigger */}
-          <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2.5">
-              
-              {/* Live Clock in Glass Capsule */}
-              <div className="apple-glass-pill px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs text-slate-700">
-                <Clock size={13} className="text-[#0B6B5D]" />
-                <span className="font-mono">{currentTime.toLocaleTimeString('id-ID')} WIB</span>
-              </div>
-
-              {/* Tema Aplikasi Switcher in Glass Orb Bar */}
-              <div className="flex items-center gap-2 apple-glass px-2.5 py-1.5 rounded-xl transition-all shadow-xs border border-white/70">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Tema:</span>
-                <div className="flex items-center gap-1">
-                  {APP_THEMES.map(tTheme => {
-                    const isActive = currentTheme.id === tTheme.id;
-                    return (
-                      <button
-                        key={tTheme.id}
-                        onClick={() => handleThemeChange(tTheme.id)}
-                        className={`w-6 h-6 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer relative ${
-                          isActive 
-                            ? 'bg-white shadow-md scale-110 z-10 border border-slate-200' 
-                            : 'opacity-60 hover:opacity-100 hover:scale-105'
-                        }`}
-                        title={tTheme.name}
-                      >
-                        {tTheme.id === 'sumatera' && <BatikSongket size={14} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                        {tTheme.id === 'jawa' && <BatikKawung size={14} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                        {tTheme.id === 'kalimantan' && <BatikDayak size={14} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                        {tTheme.id === 'sulawesi' && <BatikToraja size={14} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                        {tTheme.id === 'papua' && <BatikAsmat size={14} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Backup Cloud Button */}
-              <button 
-                onClick={handleCloudBackup}
-                disabled={isBackupLoading}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 apple-glass-pill rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 shadow-2xs text-slate-700 hover:bg-white"
-              >
-                <Cloud size={13} className={isBackupLoading ? "animate-bounce" : ""} />
-                <span>{isBackupLoading ? 'Mencadangkan...' : 'Backup'}</span>
-              </button>
-
-              {/* Sync Button */}
-              <button 
-                onClick={handleSyncData}
-                disabled={isSyncLoading}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 apple-glass-pill rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-60 shadow-2xs text-slate-700 hover:bg-white"
-              >
-                <RefreshCw size={13} className={isSyncLoading ? "animate-spin" : ""} />
-                <span>{isSyncLoading ? 'Sinkron...' : 'Sinkron'}</span>
-              </button>
-
-              {/* Tombol Pengaturan di Samping Kiri Tombol Keluar */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('whitelist')}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-95 ${
-                  activeTab === 'whitelist'
-                    ? 'text-white shadow-md border border-white/40'
-                    : 'apple-glass-pill text-slate-700 hover:bg-white'
-                }`}
-                style={activeTab === 'whitelist' ? { backgroundColor: currentTheme.primaryColor } : {}}
-                title={isUserAdmin() ? 'Pengaturan Sistem & Database' : 'Pengaturan - Aturan Kode Aset & PWA'}
-              >
-                <SlidersHorizontal size={13} />
-                <span>Pengaturan</span>
-              </button>
-
-              {/* Tombol Keluar di Pojok Kanan Header Bar */}
-              <button
-                type="button"
-                onClick={() => setShowLogoutModal(true)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-red-600 bg-red-50/90 hover:bg-red-100 border border-red-200/90 transition-all cursor-pointer shadow-xs active:scale-95 group"
-                title="Keluar dari Sistem TMII"
-              >
-                <LogOut size={13} className="text-red-500 group-hover:scale-110 transition-transform" />
-                <span>Keluar</span>
-              </button>
-            </div>
-
-            {/* Mobile Pengaturan quick button next to Logout */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('whitelist')}
-              className={`sm:hidden min-h-[38px] min-w-[38px] p-2 rounded-xl transition-all shadow-xs cursor-pointer flex items-center justify-center border shrink-0 ${
-                activeTab === 'whitelist'
-                  ? 'text-white border-white/40 shadow-md'
-                  : 'apple-glass text-slate-700 hover:bg-white border-white/80'
-              }`}
-              style={activeTab === 'whitelist' ? { backgroundColor: currentTheme.primaryColor } : {}}
-              title="Pengaturan"
-            >
-              <SlidersHorizontal size={15} />
-            </button>
-
-            {/* Mobile Logout quick button */}
-            <button
-              type="button"
-              onClick={() => setShowLogoutModal(true)}
-              className="sm:hidden min-h-[38px] min-w-[38px] p-2 text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-all shadow-xs cursor-pointer flex items-center justify-center shrink-0"
-              title="Keluar dari Sistem"
-            >
-              <LogOut size={15} className="text-red-500" />
-            </button>
-          </div>
-        </header>
-
-        {/* 2. DYNAMIC LIQUID GLASS HERO BANNER */}
-        <div className="px-3 md:px-6 pb-1 md:pb-2">
-          {(() => {
-            const getThemeBadgeName = () => {
-              switch (currentTheme.id) {
-                case 'sumatera': return 'TEMA SUMATERA (SONGKET MINANG)';
-                case 'jawa': return 'TEMA JAWA (KAWUNG KRATON)';
-                case 'kalimantan': return 'TEMA KALIMANTAN (UKIR DAYAK)';
-                case 'sulawesi': return 'TEMA SULAWESI (UKIR TORAJA)';
-                case 'papua': return 'TEMA PAPUA (SENI ASMAT)';
-                default: return 'TEMA JAWA (KAWUNG KRATON)';
-              }
-            };
-
-            const getThemeGradient = () => {
-              switch (currentTheme.id) {
-                case 'sumatera': return 'bg-gradient-to-r from-[#4A0A35]/95 via-[#800A38]/95 to-[#A8241A]/95';
-                case 'jawa': return 'bg-gradient-to-r from-[#08141F]/95 via-[#0D1F30]/95 to-[#1A385C]/95';
-                case 'kalimantan': return 'bg-gradient-to-r from-[#052E27]/95 via-[#09473B]/95 to-[#0E6655]/95';
-                case 'sulawesi': return 'bg-gradient-to-r from-[#5C2400]/95 via-[#8A3700]/95 to-[#B84900]/95';
-                case 'papua': return 'bg-gradient-to-r from-[#2C1336]/95 via-[#452752]/95 to-[#6C3483]/95';
-                default: return 'bg-gradient-to-r from-[#08141F]/95 via-[#0D1F30]/95 to-[#1A385C]/95';
-              }
-            };
-
-            return (
-              <div 
-                className={`relative overflow-hidden ${getThemeGradient()} backdrop-blur-2xl rounded-2xl md:rounded-3xl min-h-[96px] md:h-[150px] ml-0 px-4 py-3 md:px-8 md:pb-8 md:pt-[12px] border border-white/30 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-6 text-white shadow-xl apple-liquid-rim`}
-                id="hero-banner"
-              >
-                {/* Background decorative vector motifs for cultural authenticity */}
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-4 opacity-20 md:opacity-25 pointer-events-none select-none scale-75 md:scale-100 origin-right">
-                  {currentTheme.id === 'sumatera' && (
-                    <>
-                      <BatikSongket size={200} color="#F3E5AB" className="rotate-6" />
-                      <BatikSongket size={140} color="#F3E5AB" className="-rotate-12" />
-                    </>
-                  )}
-                  {currentTheme.id === 'jawa' && (
-                    <>
-                      <BatikKawung size={200} color="#F3E5AB" className="rotate-12" />
-                      <BatikKawung size={140} color="#F3E5AB" className="-rotate-12" />
-                    </>
-                  )}
-                  {currentTheme.id === 'kalimantan' && (
-                    <>
-                      <BatikDayak size={200} color="#F3E5AB" className="rotate-6" />
-                      <BatikDayak size={140} color="#F3E5AB" className="-rotate-12" />
-                    </>
-                  )}
-                  {currentTheme.id === 'sulawesi' && (
-                    <>
-                      <BatikToraja size={200} color="#F3E5AB" className="-rotate-6" />
-                      <BatikToraja size={140} color="#F3E5AB" className="rotate-12" />
-                    </>
-                  )}
-                  {currentTheme.id === 'papua' && (
-                    <>
-                      <BatikAsmat size={200} color="#F3E5AB" className="rotate-12" />
-                      <BatikAsmat size={140} color="#F3E5AB" className="-rotate-6" />
-                    </>
-                  )}
-                </div>
-
-                <div className="relative z-10 space-y-1 md:space-y-2.5 text-left min-w-0 flex-1 w-full">
-                  <span className="inline-flex items-center gap-1.5 md:gap-2 px-2.5 py-0.5 md:px-3.5 md:py-1.5 rounded-full font-['Poppins',sans-serif] text-[9px] md:text-[11px] font-black tracking-wider md:tracking-widest uppercase shadow-md bg-white/10 text-[#F3E5AB] border border-white/20 backdrop-blur-md">
-                    <span className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-[#D4AF37] animate-pulse"></span>
-                    {getThemeBadgeName()}
-                  </span>
-                  <h2 className="text-[15px] md:text-[18px] font-extrabold text-white tracking-tight leading-snug md:leading-tight drop-shadow-md font-display">
-                    Sistem Terpadu Manajemen Aset TMII
-                  </h2>
-                  <p className="text-[10px] text-[#F3E5AB]/90 font-medium max-w-2xl leading-relaxed">
-                    Pencatatan, monitoring, dan kontrol seluruh aset yang ada di wilayah TMII secara digital
-                  </p>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
+        )}
 
         {/* Mobile Menu Drawer (Popup Vertikal) */}
         <AnimatePresence>
@@ -1538,62 +1647,62 @@ export default function App() {
                 className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs"
               />
 
-              {/* Drawer Content */}
-              {/* VisionOS Floating Frosted Glass Drawer Content */}
-              <motion.div 
+              {/* Studio Mobile Drawer Content */}
+              <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
-                transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-                className="relative w-72 max-w-[82vw] apple-glass-panel h-full shadow-2xl flex flex-col z-10 border-r border-white/80"
+                transition={{ type: 'spring', damping: 30, stiffness: 290 }}
+                className="relative w-72 max-w-[82vw] bg-white dark:bg-[#141416] h-full shadow-2xl flex flex-col z-10 border-r border-black/[0.08] dark:border-white/[0.09]"
               >
-                <div className="p-5 border-b flex items-center justify-between border-white/60">
+                <div className="p-5 border-b flex items-center justify-between border-black/[0.06] dark:border-white/[0.08]">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl border shadow-xs bg-white/60 backdrop-blur-md border-white/80">
-                      <TmiiLogo height="2.2rem" color={currentTheme.primaryColor} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h1 className="text-xs font-extrabold tracking-tight leading-tight font-display text-slate-900">
-                          Manajemen Aset
-                        </h1>
-                        <span className="bg-amber-100 text-amber-900 text-[8px] font-black px-1.5 py-0.5 rounded-full shrink-0 uppercase tracking-wider">
-                          TMII
-                        </span>
-                      </div>
-                      <p className="text-[8px] font-semibold text-slate-400 mt-0.5 uppercase">Taman Mini Indonesia Indah</p>
-                    </div>
+                    <TmiiLogo height="2.4rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
+                    <span className="text-base font-display font-bold tracking-tight text-neutral-900 dark:text-white">
+                      TMII
+                    </span>
                   </div>
-                  <button 
+                  <button
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="p-2 apple-glass-pill rounded-xl transition-colors cursor-pointer text-slate-600 hover:bg-white"
+                    className="w-8 h-8 rounded-full bg-black/[0.05] dark:bg-white/[0.08] flex items-center justify-center cursor-pointer text-neutral-700 dark:text-neutral-200"
+                    aria-label="Tutup Menu"
                   >
-                    <LogOut size={16} className="rotate-180" />
+                    <LogOut size={15} className="rotate-180" />
                   </button>
                 </div>
 
                 {/* Theme Switcher in Mobile Drawer */}
-                <div className="p-5 pb-3 border-b space-y-3 border-white/60">
-                  <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Pilih Tema Nusantara</span>
-                  <div className="apple-glass px-2 py-1.5 rounded-full flex items-center justify-between gap-1 shadow-2xs border border-white/70">
+                <div className="p-5 pb-3 border-b space-y-2.5 border-black/[0.06] dark:border-white/[0.08]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">5 Tema Budaya</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsDarkMode(!isDarkMode)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                    >
+                      {isDarkMode ? <Sun size={13} /> : <Moon size={13} />}
+                      <span>{isDarkMode ? 'Terang' : 'Gelap'}</span>
+                    </button>
+                  </div>
+                  <div className="bg-black/[0.04] dark:bg-white/[0.06] px-2 py-1.5 rounded-full flex items-center justify-between gap-1">
                     {APP_THEMES.map(tTheme => {
                       const isActive = currentTheme.id === tTheme.id;
                       return (
                         <button
                           key={tTheme.id}
                           onClick={() => handleThemeChange(tTheme.id)}
-                          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer relative ${
-                            isActive 
-                              ? 'bg-white shadow-md scale-110 z-10 border border-slate-200' 
-                              : 'opacity-70 hover:opacity-100 hover:scale-105'
+                          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-white shadow-sm scale-105'
+                              : 'opacity-65 hover:opacity-100'
                           }`}
                           title={tTheme.name}
                         >
-                          {tTheme.id === 'sumatera' && <BatikSongket size={17} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                          {tTheme.id === 'jawa' && <BatikKawung size={17} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                          {tTheme.id === 'kalimantan' && <BatikDayak size={17} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                          {tTheme.id === 'sulawesi' && <BatikToraja size={17} color={isActive ? tTheme.primaryColor : '#64748B'} />}
-                          {tTheme.id === 'papua' && <BatikAsmat size={17} color={isActive ? tTheme.primaryColor : '#64748B'} />}
+                          {tTheme.id === 'sumatera' && <BatikSongket size={16} color={isActive ? tTheme.primaryColor : (isDarkMode ? '#A1A1AA' : '#64748B')} />}
+                          {tTheme.id === 'jawa' && <BatikKawung size={16} color={isActive ? tTheme.primaryColor : (isDarkMode ? '#A1A1AA' : '#64748B')} />}
+                          {tTheme.id === 'kalimantan' && <BatikDayak size={16} color={isActive ? tTheme.primaryColor : (isDarkMode ? '#A1A1AA' : '#64748B')} />}
+                          {tTheme.id === 'sulawesi' && <BatikToraja size={16} color={isActive ? tTheme.primaryColor : (isDarkMode ? '#A1A1AA' : '#64748B')} />}
+                          {tTheme.id === 'papua' && <BatikAsmat size={16} color={isActive ? tTheme.primaryColor : (isDarkMode ? '#A1A1AA' : '#64748B')} />}
                         </button>
                       );
                     })}
@@ -1601,11 +1710,10 @@ export default function App() {
                 </div>
 
                 {/* Vertical Tabs in Drawer */}
-                <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
-                  {/* Dashboard & Tasks */}
+                <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
                   {[
-                    { id: 'dashboard', label: 'Dashboard Utama', icon: LayoutDashboard },
-                    { id: 'tasks', label: 'Monitoring Tugas', icon: CheckSquare },
+                    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                    { id: 'tasks', label: 'Tugas & Board', icon: CheckSquare },
                   ].map(item => {
                     const isActive = activeTab === item.id;
                     const Icon = item.icon;
@@ -1616,14 +1724,13 @@ export default function App() {
                           setActiveTab(item.id as any);
                           setIsMobileMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-3.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                          isActive 
-                            ? 'text-white shadow-md border border-white/40' 
-                            : 'text-slate-600 hover:text-slate-950 hover:bg-white/60'
+                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
+                            : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                         }`}
-                        style={isActive ? { backgroundColor: currentTheme.primaryColor, boxShadow: `0 4px 12px ${currentTheme.primaryColor}30` } : {}}
                       >
-                        <Icon size={17} />
+                        <Icon size={16} />
                         <span>{item.label}</span>
                       </button>
                     );
@@ -1633,32 +1740,26 @@ export default function App() {
                   <div className="space-y-1">
                     <button
                       onClick={() => setIsFixedAssetsMenuOpen(!isFixedAssetsMenuOpen)}
-                      className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                         activeTab.startsWith('fixed-assets')
-                          ? 'bg-white/80 text-slate-950 border border-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-950 hover:bg-white/60'
+                          ? 'bg-black/[0.06] dark:bg-white/[0.09] text-neutral-950 dark:text-white'
+                          : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                       }`}
                     >
-                      <div className="flex items-center gap-3.5">
-                        <Database size={17} style={activeTab.startsWith('fixed-assets') ? { color: currentTheme.primaryColor } : {}} />
+                      <div className="flex items-center gap-3">
+                        <Database size={16} style={activeTab.startsWith('fixed-assets') ? { color: currentTheme.primaryColor } : {}} />
                         <span>Aset Tetap</span>
                       </div>
-                      <span className="text-[10px] text-slate-400 font-extrabold transform transition-transform duration-250 shrink-0" style={{ transform: isFixedAssetsMenuOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}>
-                        ▶
-                      </span>
+                      <ChevronRight
+                        size={14}
+                        className="text-neutral-400 transition-transform duration-200"
+                        style={{ transform: isFixedAssetsMenuOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}
+                      />
                     </button>
 
                     {isFixedAssetsMenuOpen && (
-                      <div className="pl-3 space-y-1 mt-1 border-l-2 ml-5 border-slate-200/60">
-                        {[
-                          { id: 'fixed-assets', label: 'Database' },
-                          { id: 'fixed-assets-depreciation', label: 'Depresiasi & Nilai Buku' },
-                          { id: 'fixed-assets-locations', label: 'Peta Sebaran Aset' },
-                          { id: 'fixed-assets-maintenance', label: 'Pemeliharaan / Maintenance' },
-                          { id: 'fixed-assets-tagging', label: 'Cetak Tagging' },
-                          { id: 'fixed-assets-mutation', label: 'Pemindahan / Mutasi' },
-                          { id: 'fixed-assets-opname', label: 'Stock Opname' }
-                        ].map(sub => {
+                      <div className="pl-3 space-y-0.5 mt-1 border-l ml-5 border-black/[0.08] dark:border-white/[0.1]">
+                        {fixedAssetSubTabs.map(sub => {
                           const isSubActive = activeTab === sub.id;
                           return (
                             <button
@@ -1667,12 +1768,11 @@ export default function App() {
                                 setActiveTab(sub.id as any);
                                 setIsMobileMenuOpen(false);
                               }}
-                              className={`w-full text-left px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                                 isSubActive
-                                  ? 'text-white shadow-xs'
-                                  : 'text-slate-600 hover:text-slate-800 hover:bg-white/50'
+                                  ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 font-semibold'
+                                  : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white'
                               }`}
-                              style={isSubActive ? { backgroundColor: currentTheme.primaryColor } : {}}
                             >
                               {sub.label}
                             </button>
@@ -1698,14 +1798,13 @@ export default function App() {
                           setActiveTab(item.id as any);
                           setIsMobileMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-3.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                          isActive 
-                            ? 'text-white shadow-md border border-white/40' 
-                            : 'text-slate-600 hover:text-slate-950 hover:bg-white/60'
+                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950'
+                            : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                         }`}
-                        style={isActive ? { backgroundColor: currentTheme.primaryColor, boxShadow: `0 4px 12px ${currentTheme.primaryColor}20` } : {}}
                       >
-                        <Icon size={17} />
+                        <Icon size={16} />
                         <span>{item.label}</span>
                       </button>
                     );
@@ -1713,49 +1812,48 @@ export default function App() {
                 </div>
 
                 {/* Actions & Profile section at bottom of drawer */}
-                <div className="p-5 border-t space-y-3 border-white/60 bg-white/40 backdrop-blur-md">
-                  {/* Backup / Sync for Mobile */}
+                <div className="p-4 border-t space-y-3 border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.02]">
                   <div className="grid grid-cols-2 gap-2">
-                    <button 
+                    <button
                       onClick={handleCloudBackup}
                       disabled={isBackupLoading}
-                      className="flex items-center justify-center gap-1.5 py-2 apple-glass-pill rounded-xl text-[11px] font-bold transition-all cursor-pointer disabled:opacity-60 shadow-2xs text-slate-700 hover:bg-white"
+                      className="flex items-center justify-center gap-1.5 py-2 rounded-full bg-white dark:bg-[#1E1E22] border border-black/[0.07] dark:border-white/[0.09] text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-60"
                     >
                       <Cloud size={13} />
                       <span>Backup</span>
                     </button>
-                    <button 
+                    <button
                       onClick={handleSyncData}
                       disabled={isSyncLoading}
-                      className="flex items-center justify-center gap-1.5 py-2 apple-glass-pill rounded-xl text-[11px] font-bold transition-all cursor-pointer disabled:opacity-60 shadow-2xs text-slate-700 hover:bg-white"
+                      className="flex items-center justify-center gap-1.5 py-2 rounded-full bg-white dark:bg-[#1E1E22] border border-black/[0.07] dark:border-white/[0.09] text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-60"
                     >
                       <RefreshCw size={13} />
                       <span>Sinkron</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-3 pt-1">
+                  <div className="flex items-center gap-2.5 pt-1">
                     {currentUser?.photoURL ? (
-                      <img src={currentUser.photoURL} alt="User photo" className="w-9 h-9 rounded-full border border-white shadow-xs shrink-0" referrerPolicy="no-referrer" />
+                      <img src={currentUser.photoURL} alt="User photo" className="w-8 h-8 rounded-full border border-black/10 dark:border-white/15 shrink-0" referrerPolicy="no-referrer" />
                     ) : (
-                      <div className="w-9 h-9 flex items-center justify-center rounded-full shadow-xs shrink-0 font-black text-xs bg-slate-200 text-slate-700">
-                        {(currentUser?.displayName || 'A').charAt(0).toUpperCase()}
+                      <div className="w-8 h-8 flex items-center justify-center rounded-full shrink-0 font-bold text-xs bg-neutral-900 dark:bg-white text-white dark:text-neutral-950">
+                        {userInitials}
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold truncate leading-tight text-slate-800">
+                      <div className="text-xs font-semibold truncate text-neutral-900 dark:text-white">
                         {currentUser?.displayName || 'Karyawan TMII'}
                       </div>
-                      <div className="text-[10px] text-slate-400 truncate font-semibold mt-0.5">{currentUser?.email}</div>
+                      <div className="text-[10px] text-neutral-400 truncate">{currentUser?.email}</div>
                     </div>
                   </div>
 
-                  <button 
+                  <button
                     onClick={() => {
                       setIsMobileMenuOpen(false);
                       setShowLogoutModal(true);
                     }}
-                    className="w-full flex items-center justify-center gap-2 apple-glass-pill font-bold py-2.5 px-4 rounded-xl text-xs transition-colors cursor-pointer shadow-xs hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-600"
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-semibold text-xs transition-colors cursor-pointer"
                   >
                     <LogOut size={13} />
                     <span>Keluar Sistem</span>
@@ -1767,15 +1865,15 @@ export default function App() {
         </AnimatePresence>
 
         {/* ACTIVE MODULE CONTAINER */}
-        <main className="flex-1 w-full max-w-full px-3 py-2 pb-24 md:p-8 overflow-y-auto overflow-x-hidden" id="main-content">
+        <main className="flex-1 w-full max-w-full px-3 py-4 pb-24 md:px-7 md:py-6 overflow-y-auto overflow-x-hidden" id="main-content">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.15 }}
-              className="max-w-7xl mx-auto w-full min-w-0"
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="max-w-[1400px] mx-auto w-full min-w-0"
             >
               {activeTab === 'dashboard' && (
                 <Dashboard 
@@ -1935,6 +2033,7 @@ export default function App() {
                   locations={assetLocations}
                   onAddLocation={handleAddLocation}
                   onUpdateLocation={handleUpdateLocation}
+                  onSaveLocationRooms={handleSaveLocationRooms}
                   onDeleteLocation={handleDeleteLocation}
                   onSeedLocations={handleSeedDefaultLocations}
                   categories={assetCategories}
@@ -2010,7 +2109,7 @@ export default function App() {
 
       {/* MOBILE BOTTOM NAVIGATION BAR (Thumb-Zone Quick Access) */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 apple-glass border-t border-white/80 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-[#141416]/92 backdrop-blur-xl border-t border-black/[0.08] dark:border-white/[0.1] shadow-[0_-6px_24px_rgba(0,0,0,0.08)] px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] no-print"
         aria-label="Navigasi Mobile"
         id="mobile-bottom-nav"
       >

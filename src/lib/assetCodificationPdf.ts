@@ -2,10 +2,11 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { 
   ASSET_OWNERSHIP_RULES, 
-  ASSET_LOCATION_AREA_RULES, 
+  ASSET_ZONE_RULES,
+  ASSET_LOCATION_RULES,
   ASSET_CATEGORY_RULES,
   resolveCategoryCode,
-  resolveLocationAreaCode
+  resolveZoneCode
 } from './assetCodeGenerator';
 import { ConfiguredCategory, ConfiguredLocation } from '../types';
 
@@ -129,7 +130,7 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-  doc.text('Kamus Master Aturan Penomoran Aset Standar TMII (Segmen Kode 1 s/d Kode 6)', 14, currentY);
+  doc.text('Kamus Master Aturan Penomoran Aset Standar TMII (7 Segmen: Kode 1 s/d Kode 7)', 14, currentY);
 
   // 4. Metadata Box & Formula Highlight
   currentY += 5;
@@ -145,9 +146,9 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   doc.text('FORMULA STRUKTUR STANDAR KODE ASET:', 18, currentY + 5.5);
 
   doc.setFont('courier', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(15, 37, 55);
-  doc.text('[Kode1][Kode2].[Kode3][Kode4].[Kode5]-[Kode6]', 18, currentY + 11.5);
+  doc.text('[Kode1][Kode2].[Kode3].[Kode4][Kode5].[Kode6]-[Kode7]', 18, currentY + 11.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -155,10 +156,10 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   doc.text('Contoh Baku: ', 18, currentY + 17);
   doc.setFont('courier', 'bold');
   doc.setTextColor(amberColor[0], amberColor[1], amberColor[2]);
-  doc.text('BMN03.INF04.26-001', 37, currentY + 17);
+  doc.text('BMN1.03.INF07.26-001', 37, currentY + 17);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
-  doc.text('(Pemisah titik "." antar segmen, dan "-" sebelum nomor urut)', 68, currentY + 17);
+  doc.text('(Pemisah titik "." antar segmen, "-" sebelum nomor urut)', 72, currentY + 17);
 
   // Right Column of Box: Metadata (Printed date, user, status)
   const metaX = pageWidth - 65;
@@ -182,54 +183,61 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
 
   currentY += boxHeight + 6;
 
-  // 5. Section 1: Ringkasan 6 Segmen Struktur Kode Aset
+  // 5. Section 1: Ringkasan 7 Segmen Struktur Kode Aset
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('1. ANATOMI & DESKRIPSI 6 SEGMEN KODE ASET TETAP', 14, currentY);
+  doc.text('1. ANATOMI & DESKRIPSI 7 SEGMEN KODE ASET TETAP', 14, currentY);
 
   const anatomyRows = [
     [
       'Kode 1',
       'Kepemilikan Aset',
       '3 Karakter (Teks)',
-      'BMN, TWC, BHV, KEM, PRV',
+      'BMN, TWC, BHV, KEM, PRV, MTR',
       'Menunjukkan entitas hukum atau pemilik sah hak kepemilikan aset di kawasan TMII.'
     ],
     [
       'Kode 2',
-      'Lokasi Kawasan',
-      '2 Digit (Numerik)',
-      '01 s/d 11',
-      'Kategori zona makro / fungsi penempatan aset (contoh 03 = Gate, 07 = Museum, 11 = Anjungan).'
+      'Zona Kawasan',
+      '1 Digit (Numerik)',
+      '1 s/d 5',
+      'Zona kawasan lokasi aset (1 = Barat, 2 = Pusat, 3 = Selatan, 4 = Timur, 5 = Utara).'
     ],
     [
       'Kode 3',
+      'Lokasi Aset',
+      '2 Digit (Numerik)',
+      '01 s/d 40',
+      'Sub-klasifikasi spesifik lokasi aset di bawah zona (contoh 1.03 = Candi Bentar, 1.13 = Office Lt 1).'
+    ],
+    [
+      'Kode 4',
       'Kategori Aset',
       '3 Karakter (Teks)',
       'TNH, BNG, INF, KND, PRM, ITT, FRI',
       'Klasifikasi kelompok besar jenis aktiva tetap sesuai regulasi standarisasi aset TMII.'
     ],
     [
-      'Kode 4',
+      'Kode 5',
       'Tipe / Jenis Aset',
       '2 Digit (Numerik)',
       '01 s/d 15',
-      'Sub-klasifikasi spesifik jenis barang di bawah kategori (contoh INF04 = Gerbang Kawasan).'
+      'Sub-klasifikasi spesifik jenis barang di bawah kategori (contoh INF07 = Tiang Lampu & Penerangan).'
     ],
     [
-      'Kode 5',
+      'Kode 6',
       'Tahun Perolehan',
       '2 Digit (Numerik)',
       '26 (Tahun 2026), 25, 24...',
       'Dua angka terakhir dari tahun pembelian / perolehan buku aset tetap.'
     ],
     [
-      'Kode 6',
+      'Kode 7',
       'Nomor Registrasi',
       '3 Digit (Numerik)',
       '001, 002, 003...',
-      'Nomor urut registrasi otomatis yang terisolasi per kombinasi unik segmen Kode 1 s/d Kode 5.'
+      'Nomor urut registrasi otomatis yang terisolasi per kombinasi unik segmen Kode 1 s/d Kode 6.'
     ]
   ];
 
@@ -317,10 +325,10 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
     margin: { left: 14, right: 14, bottom: 18 }
   });
 
-  // 7. Section 3: Kamus Master Kode 2 - Kategori Lokasi Kawasan
+  // 7. Section 3: Kamus Master Kode 2 & Kode 3 - Zona dan Lokasi Aset
   currentY = (doc as any).lastAutoTable.finalY + 7;
 
-  if (currentY > pageHeight - 80) {
+  if (currentY > pageHeight - 75) {
     doc.addPage();
     currentY = 16;
   }
@@ -328,28 +336,23 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('3. KAMUS MASTER KODE 2 — KATEGORI LOKASI KAWASAN TMII (2 DIGIT)', 14, currentY);
+  doc.text('3. KAMUS MASTER KODE 2 & KODE 3 — ZONA KAWASAN & LOKASI ASET', 14, currentY);
 
-  const locationRows = ASSET_LOCATION_AREA_RULES.map((loc) => {
-    // Count linked locations if configuredLocations are passed
-    const linkedCount = configuredLocations.filter((cl) => {
-      const res = resolveLocationAreaCode(cl.category || cl.name, configuredLocations);
-      return res.code === loc.code;
-    }).length;
-
-    const countLabel = linkedCount > 0 ? ` (${linkedCount} titik fisik terdaftar)` : '';
-
+  const zoneSummaryRows = ASSET_ZONE_RULES.map((z) => {
+    const masterCount = ASSET_LOCATION_RULES.filter(r => r.zoneCode === z.code).length;
+    const configuredCount = configuredLocations.filter(cl => resolveZoneCode(cl.region).code === z.code).length;
     return [
-      loc.code,
-      loc.name + countLabel,
-      loc.description
+      z.code,
+      z.name,
+      `${masterCount} lokasi master` + (configuredCount > 0 ? ` (${configuredCount} aktif)` : ''),
+      z.description
     ];
   });
 
   autoTable(doc, {
     startY: currentY + 2,
-    head: [['Kode', 'Kategori Area / Zona Kawasan', 'Cakupan Area & Contoh Lokasi Penempatan']],
-    body: locationRows,
+    head: [['Kode 2', 'Zona Kawasan', 'Jumlah Lokasi', 'Cakupan Rentang Kode']],
+    body: zoneSummaryRows,
     theme: 'grid',
     styles: {
       fontSize: 7.5,
@@ -360,16 +363,17 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
       font: 'helvetica'
     },
     headStyles: {
-      fillColor: [3, 105, 161], // Sky 700
+      fillColor: [3, 105, 161],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 7.5,
       halign: 'center'
     },
     columnStyles: {
-      0: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
-      1: { fontStyle: 'bold', cellWidth: 50 },
-      2: { cellWidth: 'auto' }
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+      1: { fontStyle: 'bold', cellWidth: 28 },
+      2: { cellWidth: 42 },
+      3: { cellWidth: 'auto' }
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252]
@@ -377,20 +381,77 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
     margin: { left: 14, right: 14, bottom: 18 }
   });
 
-  // 8. Section 4: Kamus Master Kode 3 & 4 - Kategori & Tipe/Jenis Aset
-  // Always begin on a fresh page for maximum clarity and neat tabular presentation
+  currentY = (doc as any).lastAutoTable.finalY + 6;
+  if (currentY > pageHeight - 40) {
+    doc.addPage();
+    currentY = 16;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.text('DAFTAR LENGKAP KODE 2 & KODE 3 — LOKASI PENEMPATAN ASET TMII', 14, currentY);
+
+  const locationRows = ASSET_LOCATION_RULES.map((loc) => {
+    const matchedCfg = configuredLocations.find(cl => cl.name.toLowerCase().trim() === loc.name.toLowerCase());
+    const roomsStr = matchedCfg?.rooms && matchedCfg.rooms.length > 0 ? matchedCfg.rooms.join(', ') : '-';
+    return [
+      loc.zoneCode,
+      loc.zoneName,
+      loc.code,
+      loc.name,
+      loc.combinedCode,
+      roomsStr
+    ];
+  });
+
+  autoTable(doc, {
+    startY: currentY + 2,
+    head: [['Kode 2', 'Zona', 'Kode 3', 'Nama Lokasi Aset', 'Kode Gabungan (K2.K3)', 'Detail Ruangan']],
+    body: locationRows,
+    theme: 'grid',
+    styles: {
+      fontSize: 7,
+      cellPadding: 1.6,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.2,
+      textColor: [51, 65, 85],
+      font: 'helvetica'
+    },
+    headStyles: {
+      fillColor: [3, 105, 161], // Sky 700
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.2,
+      halign: 'center'
+    },
+    columnStyles: {
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 14 },
+      1: { halign: 'center', cellWidth: 18 },
+      2: { halign: 'center', fontStyle: 'bold', cellWidth: 14 },
+      3: { fontStyle: 'bold', cellWidth: 55 },
+      4: { halign: 'center', fontStyle: 'bold', cellWidth: 28 },
+      5: { cellWidth: 'auto' }
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252]
+    },
+    margin: { left: 14, right: 14, bottom: 18 }
+  });
+
+  // 8. Section 4: Kamus Master Kode 4 & 5 - Kategori & Tipe/Jenis Aset
   doc.addPage();
   currentY = 16;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('4. KAMUS MASTER KODE 3 & KODE 4 — KATEGORI & TIPE / JENIS ASET', 14, currentY);
+  doc.text('4. KAMUS MASTER KODE 4 & KODE 5 — KATEGORI & TIPE / JENIS ASET', 14, currentY);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text('Kode 3 (3 Karakter huruf kapital) + Kode 4 (2 Digit numerik spesifikasi jenis aset)', 14, currentY + 4);
+  doc.text('Kode 4 (3 Karakter huruf kapital) + Kode 5 (2 Digit numerik spesifikasi jenis aset)', 14, currentY + 4);
 
   // Build combined Category & Types rows
   const catTypeRows: string[][] = [];
@@ -411,7 +472,6 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   if (configuredCategories && configuredCategories.length > 0) {
     configuredCategories.forEach((cc) => {
       const resolvedCat = resolveCategoryCode(cc.category, configuredCategories);
-      // If category not already in standard list
       const isAlreadyInStandard = ASSET_CATEGORY_RULES.some(r => r.code === resolvedCat.code);
       if (!isAlreadyInStandard && cc.types && cc.types.length > 0) {
         cc.types.forEach((typeName, idx) => {
@@ -430,7 +490,7 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
 
   autoTable(doc, {
     startY: currentY + 6,
-    head: [['Kode 3', 'Kategori Aset', 'Kode 4', 'Nama Tipe / Jenis Aset', 'Kode Gabungan (K3.K4)']],
+    head: [['Kode 4', 'Kategori Aset', 'Kode 5', 'Nama Tipe / Jenis Aset', 'Kode Gabungan (K4K5)']],
     body: catTypeRows,
     theme: 'grid',
     styles: {
@@ -461,7 +521,7 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
     margin: { left: 14, right: 14, bottom: 20 }
   });
 
-  // 9. Section 5 & 6: Ketentuan Kode 5 (Tahun) & Kode 6 (Nomor Urut)
+  // 9. Section 5: Ketentuan Kode 6 (Tahun) & Kode 7 (Nomor Urut)
   currentY = (doc as any).lastAutoTable.finalY + 7;
 
   if (currentY > pageHeight - 65) {
@@ -472,26 +532,26 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('5. ATURAN PENETAPAN KODE 5 (TAHUN) & KODE 6 (NOMOR URUT REGISTRASI)', 14, currentY);
+  doc.text('5. ATURAN PENETAPAN KODE 6 (TAHUN) & KODE 7 (NOMOR URUT REGISTRASI)', 14, currentY);
 
   const rulesRows = [
     [
-      'Kode 5',
+      'Kode 6',
       'Tahun Perolehan (2 Digit)',
       '2 Digit Numerik',
       'Diambil dari 2 angka belakang tahun perolehan/pembelian aset. Contoh: Tahun 2026 menjadi "26", Tahun 2024 menjadi "24". Apabila tanggal perolehan belum diketahui, menggunakan tahun berjalan saat pendataan.'
     ],
     [
-      'Kode 6',
+      'Kode 7',
       'Nomor Urut Registrasi (3 Digit)',
       '3 Digit Numerik (atau lebih)',
-      'Dimulai dari "001", "002", s/d "999" (dan otomatis bertambah ke 4 digit jika melebihi 999). Nomor urut dihitung secara spesifik berbasis kombinasi unik prefix: [K1][K2].[K3][K4].[K5]-'
+      'Dimulai dari "001", "002", s/d "999" (dan otomatis bertambah ke 4 digit jika melebihi 999). Nomor urut dihitung secara spesifik berbasis kombinasi unik prefix: [K1][K2].[K3].[K4][K5].[K6]-'
     ],
     [
       'Pemisah',
       'Karakter Pemisah Segmen',
       'Titik (.) dan Strip (-)',
-      'Pemisah antar entitas/lokasi dan kategori/tipe menggunakan tanda titik ".". Pemisah antara kategori/tipe dan tahun menggunakan tanda titik ".". Pemisah antara tahun dan nomor urut menggunakan tanda strip "-".'
+      'Pemisah antara zona dan lokasi menggunakan tanda titik ".". Pemisah antara lokasi dan kategori/tipe menggunakan tanda titik ".". Pemisah antara kategori/tipe dan tahun menggunakan tanda titik ".". Pemisah antara tahun dan nomor urut menggunakan tanda strip "-".'
     ]
   ];
 

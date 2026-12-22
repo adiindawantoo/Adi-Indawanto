@@ -238,7 +238,7 @@ export default function BatchAssetCodeGeneratorModal({
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-bold tracking-tight">Standardisasi & Generator Semua Kode Aset</h2>
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-400/20 border border-indigo-300/30 text-indigo-200 font-mono font-bold">
-                  Standar TMII: K1K2.K3K4.K5-K6
+                  Standar TMII: K1K2.K3.K4K5.K6-K7
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
@@ -430,7 +430,7 @@ export default function BatchAssetCodeGeneratorModal({
             </div>
 
             <div className="text-[11px] text-slate-500 hidden sm:block">
-              Format: <strong>[K1: Milik][K2: Zona].[K3: Kat][K4: Tipe].[K5: Thn]-[K6: NoUrut]</strong>
+              Format: <strong>[K1: Milik][K2: Zona].[K3: Lokasi].[K4: Kat][K5: Tipe].[K6: Thn]-[K7: NoUrut]</strong>
             </div>
           </div>
 
@@ -490,7 +490,7 @@ export default function BatchAssetCodeGeneratorModal({
                             {item.location}
                           </span>
                           <span className="text-[10px] text-slate-500 font-mono block">
-                            Thn {item.breakdown.k5.fullYear}
+                            Thn {item.breakdown.k6.fullYear}
                           </span>
                         </td>
                         <td className="py-3 px-4">
@@ -527,24 +527,27 @@ export default function BatchAssetCodeGeneratorModal({
                               <span title={`Kepemilikan: ${item.breakdown.k1.label}`}>
                                 {item.breakdown.k1.code}
                               </span>
-                              <span>•</span>
                               <span title={`Zona: ${item.breakdown.k2.label}`}>
                                 {item.breakdown.k2.code}
                               </span>
-                              <span>•</span>
-                              <span title={`Kategori: ${item.breakdown.k3.label}`}>
+                              <span>.</span>
+                              <span title={`Lokasi: ${item.breakdown.k3.label}`}>
                                 {item.breakdown.k3.code}
                               </span>
-                              <span title={`Tipe: ${item.breakdown.k4.label}`}>
+                              <span>.</span>
+                              <span title={`Kategori: ${item.breakdown.k4.label}`}>
                                 {item.breakdown.k4.code}
                               </span>
-                              <span>•</span>
-                              <span title={`Tahun: ${item.breakdown.k5.fullYear}`}>
+                              <span title={`Tipe: ${item.breakdown.k5.label}`}>
                                 {item.breakdown.k5.code}
                               </span>
-                              <span>•</span>
-                              <span title={`Nomor Urut: #${item.breakdown.k6.sequenceStr}`}>
-                                #{item.breakdown.k6.sequenceStr}
+                              <span>.</span>
+                              <span title={`Tahun: ${item.breakdown.k6.fullYear}`}>
+                                {item.breakdown.k6.code}
+                              </span>
+                              <span>-</span>
+                              <span title={`Nomor Urut: #${item.breakdown.k7.sequenceStr}`}>
+                                {item.breakdown.k7.sequenceStr}
                               </span>
                             </div>
                           </div>

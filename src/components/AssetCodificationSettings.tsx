@@ -37,18 +37,17 @@ import {
 } from '../types';
 import { 
   ASSET_OWNERSHIP_RULES, 
-  ASSET_LOCATION_AREA_RULES, 
+  ASSET_ZONE_RULES,
+  ASSET_LOCATION_RULES,
   ASSET_CATEGORY_RULES, 
   generateNextAssetCode, 
   parseAssetCode, 
-  resolveLocationAreaCode,
-  resolveOwnershipCode,
-  resolveCategoryCode,
-  resolveTypeCode,
+  resolveZoneCode,
   generateBatchAssetCodes
 } from '../lib/assetCodeGenerator';
 import { generateAssetCodificationPdf } from '../lib/assetCodificationPdf';
 import { exportToExcel } from '../lib/excel';
+import { exportConfiguredCategories } from '../lib/categoryExporter';
 
 interface AssetCodificationSettingsProps {
   fixedAssets: FixedAsset[];
@@ -65,16 +64,21 @@ export default function AssetCodificationSettings({
 }: AssetCodificationSettingsProps) {
   const [activeSubTab, setActiveSubTab] = useState<'rules' | 'simulator' | 'parser' | 'batch'>('rules');
 
-  // Simulator State
+  // Simulator State (7 Segmen)
   const [simOwnership, setSimOwnership] = useState('BMN');
-  const [simLocationCategory, setSimLocationCategory] = useState('03'); // Gate
+  const [simZone, setSimZone] = useState('1'); // 1 Barat
+  const [simLocation, setSimLocation] = useState('1.03'); // Candi Bentar
   const [simCategory, setSimCategory] = useState('INF'); // Infrastruktur
-  const [simType, setSimType] = useState('04'); // Gerbang
+  const [simType, setSimType] = useState('07'); // Tiang Lampu & Penerangan
   const [simYear, setSimYear] = useState('2026');
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Parser State
-  const [parseInput, setParseInput] = useState('BMN03.INF04.26-001');
+  const [parseInput, setParseInput] = useState('BMN1.03.INF07.26-001');
+
+  // Rules Filters
+  const [selectedZoneFilter, setSelectedZoneFilter] = useState<string>('all');
+  const [searchLocRule, setSearchLocRule] = useState('');
 
   // Batch Generator & List State
   const [batchMode, setBatchMode] = useState<'non_standard_only' | 'all_assets'>('non_standard_only');
@@ -165,6 +169,23 @@ export default function AssetCodificationSettings({
     }
   };
 
+  const handleDownloadCategoriesExcel = () => {
+    const sourceCategories: ConfiguredCategory[] =
+      configuredCategories && configuredCategories.length > 0
+        ? configuredCategories
+        : ASSET_CATEGORY_RULES.map((c, idx) => ({
+            id: `default-${idx}`,
+            category: c.name,
+            types: c.types.map(t => t.name)
+          }));
+
+    exportConfiguredCategories(sourceCategories, {
+      format: 'xlsx',
+      fileName: `Daftar_Kategori_dan_Jenis_Aset_TMII_${new Date().toISOString().split('T')[0]}`,
+      assets: fixedAssets
+    });
+  };
+
   // Category view filter in rules
   const [selectedCatRuleCode, setSelectedCatRuleCode] = useState<string>('INF');
   const [searchTermRule, setSearchTermRule] = useState('');
@@ -174,7 +195,8 @@ export default function AssetCodificationSettings({
     return generateNextAssetCode(
       {
         ownership: simOwnership,
-        locationNameOrCategory: simLocationCategory,
+        areaOrRegion: simZone,
+        locationNameOrCategory: simLocation,
         category: simCategory,
         type: simType,
         acquisitionYearOrDate: simYear
@@ -183,7 +205,26 @@ export default function AssetCodificationSettings({
       configuredLocations,
       configuredCategories
     );
-  }, [simOwnership, simLocationCategory, simCategory, simType, simYear, fixedAssets, configuredLocations, configuredCategories]);
+  }, [simOwnership, simZone, simLocation, simCategory, simType, simYear, fixedAssets, configuredLocations, configuredCategories]);
+
+  // Locations list for selected simulator zone
+  const simLocationsForZone = useMemo(() => {
+    return ASSET_LOCATION_RULES.filter(l => l.zoneCode === simZone);
+  }, [simZone]);
+
+  // Filtered locations for Rules directory
+  const filteredLocationRules = useMemo(() => {
+    const q = searchLocRule.trim().toLowerCase();
+    return ASSET_LOCATION_RULES.filter(loc => {
+      if (selectedZoneFilter !== 'all' && loc.zoneCode !== selectedZoneFilter) return false;
+      if (!q) return true;
+      return (
+        loc.name.toLowerCase().includes(q) ||
+        loc.combinedCode.includes(q) ||
+        loc.zoneName.toLowerCase().includes(q)
+      );
+    });
+  }, [selectedZoneFilter, searchLocRule]);
 
   // Parsed code result
   const parsedResult = useMemo(() => {
@@ -246,27 +287,29 @@ export default function AssetCodificationSettings({
           </div>
 
           {/* Formula Display Box */}
-          <div className="bg-white/10 backdrop-blur-md p-3 sm:p-4 rounded-xl border border-white/15 max-w-md w-full">
+          <div className="bg-white/10 backdrop-blur-md p-3 sm:p-4 rounded-xl border border-white/15 max-w-lg w-full">
             <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-blue-300 mb-1.5 sm:mb-2 flex items-center justify-between">
               <span>Formula Segmentasi Kode</span>
-              <span className="text-amber-400 font-mono">6 Segmen</span>
+              <span className="text-amber-400 font-mono">7 Segmen</span>
             </div>
-            <div className="font-mono text-sm md:text-lg font-black tracking-wider text-white bg-black/40 p-2 sm:p-2.5 rounded-lg text-center border border-white/10 flex items-center justify-center gap-1 overflow-x-auto">
+            <div className="font-mono text-sm md:text-base font-black tracking-wider text-white bg-black/40 p-2 sm:p-2.5 rounded-lg text-center border border-white/10 flex items-center justify-center gap-0.5 overflow-x-auto">
               <span className="text-amber-400" title="Kode 1: Kepemilikan (3 char)">[K1]</span>
-              <span className="text-blue-400" title="Kode 2: Lokasi Kawasan (2 digit)">[K2]</span>
+              <span className="text-sky-400" title="Kode 2: Zona Kawasan (1 digit)">[K2]</span>
               <span className="text-slate-400">.</span>
-              <span className="text-emerald-400" title="Kode 3: Kategori (3 char)">[K3]</span>
-              <span className="text-purple-400" title="Kode 4: Tipe Aset (2 digit)">[K4]</span>
+              <span className="text-blue-400" title="Kode 3: Lokasi Aset (2 digit)">[K3]</span>
               <span className="text-slate-400">.</span>
-              <span className="text-cyan-400" title="Kode 5: Tahun Perolehan (2 digit)">[K5]</span>
+              <span className="text-emerald-400" title="Kode 4: Kategori (3 char)">[K4]</span>
+              <span className="text-purple-400" title="Kode 5: Tipe Aset (2 digit)">[K5]</span>
+              <span className="text-slate-400">.</span>
+              <span className="text-cyan-400" title="Kode 6: Tahun Perolehan (2 digit)">[K6]</span>
               <span className="text-slate-400">-</span>
-              <span className="text-rose-400" title="Kode 6: Nomor Urut (3 digit)">[K6]</span>
+              <span className="text-rose-400" title="Kode 7: Nomor Urut (3 digit)">[K7]</span>
             </div>
             <div className="mt-1.5 sm:mt-2 text-[10px] sm:text-[11px] text-slate-300 leading-snug">
               <span className="font-semibold text-white">Contoh: </span>
-              <code className="text-amber-300 font-bold font-mono">BMN03.INF04.26-001</code>
+              <code className="text-amber-300 font-bold font-mono">BMN1.03.INF07.26-001</code>
               <span className="text-slate-400 block mt-0.5">
-                (Aset BMN, Gate, Kategori Infrastruktur, Jenis Gerbang, Tahun 2026, Urutan 001)
+                (Aset BMN, Zona Barat, Candi Bentar, Infrastruktur, Tiang Lampu, Tahun 2026, Urutan 001)
               </span>
             </div>
           </div>
@@ -354,10 +397,10 @@ export default function AssetCodificationSettings({
               </div>
               <div>
                 <h4 className="font-bold text-slate-900 text-sm md:text-base">
-                  Buku Pedoman Standar Kodefikasi Aset (Kamus Master)
+                  Buku Pedoman Standar Kodefikasi Aset (Kamus Master 2026)
                 </h4>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Unduh dokumen resmi PDF format A4 lengkap berisi seluruh tabel regulasi Kode 1 s/d Kode 6, formula segmentasi, dan panduan penomoran.
+                  Unduh dokumen resmi PDF format A4 lengkap berisi seluruh tabel regulasi Kode 1 s/d Kode 7, kamus 125 lokasi zona, dan panduan penomoran.
                 </p>
               </div>
             </div>
@@ -376,60 +419,69 @@ export default function AssetCodificationSettings({
             </button>
           </div>
 
-          {/* Quick Overview Cards of the 6 Segments */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 shadow-xs">
+          {/* Quick Overview Cards of the 7 Segments */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3 shadow-xs">
               <div className="flex items-center justify-between text-amber-700 mb-1">
                 <span className="text-[10px] font-black uppercase tracking-wider">Kode 1</span>
-                <span className="text-[11px] font-mono font-bold bg-amber-200/60 px-1.5 py-0.5 rounded">3 Char</span>
+                <span className="text-[10px] font-mono font-bold bg-amber-200/60 px-1.5 py-0.5 rounded">3 Char</span>
               </div>
               <div className="text-xs font-black text-slate-900">Kepemilikan</div>
-              <p className="text-[11px] text-slate-600 mt-1">BMN, TWC, BHV, KEM, PRV</p>
+              <p className="text-[10px] text-slate-600 mt-1">BMN, TWC, BHV, KEM, PRV, MTR</p>
             </div>
 
-            <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3.5 shadow-xs">
-              <div className="flex items-center justify-between text-blue-700 mb-1">
+            <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3 shadow-xs">
+              <div className="flex items-center justify-between text-sky-700 mb-1">
                 <span className="text-[10px] font-black uppercase tracking-wider">Kode 2</span>
-                <span className="text-[11px] font-mono font-bold bg-blue-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
+                <span className="text-[10px] font-mono font-bold bg-sky-200/60 px-1.5 py-0.5 rounded">1 Digit</span>
               </div>
-              <div className="text-xs font-black text-slate-900">Lokasi Kawasan</div>
-              <p className="text-[11px] text-slate-600 mt-1">01 Makro s/d 11 Anjungan</p>
+              <div className="text-xs font-black text-slate-900">Zona Kawasan</div>
+              <p className="text-[10px] text-slate-600 mt-1">1 Barat s/d 5 Utara</p>
             </div>
 
-            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3.5 shadow-xs">
-              <div className="flex items-center justify-between text-emerald-700 mb-1">
+            <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3 shadow-xs">
+              <div className="flex items-center justify-between text-blue-700 mb-1">
                 <span className="text-[10px] font-black uppercase tracking-wider">Kode 3</span>
-                <span className="text-[11px] font-mono font-bold bg-emerald-200/60 px-1.5 py-0.5 rounded">3 Char</span>
+                <span className="text-[10px] font-mono font-bold bg-blue-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
+              </div>
+              <div className="text-xs font-black text-slate-900">Lokasi Aset</div>
+              <p className="text-[10px] text-slate-600 mt-1">01 s/d 40 titik per zona</p>
+            </div>
+
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3 shadow-xs">
+              <div className="flex items-center justify-between text-emerald-700 mb-1">
+                <span className="text-[10px] font-black uppercase tracking-wider">Kode 4</span>
+                <span className="text-[10px] font-mono font-bold bg-emerald-200/60 px-1.5 py-0.5 rounded">3 Char</span>
               </div>
               <div className="text-xs font-black text-slate-900">Kategori Aset</div>
-              <p className="text-[11px] text-slate-600 mt-1">TNH, BNG, INF, KND, PRM, ITT, FRI</p>
+              <p className="text-[10px] text-slate-600 mt-1">TNH, BNG, INF, KND, PRM, ITT, FRI</p>
             </div>
 
-            <div className="bg-purple-50/70 border border-purple-200/80 rounded-xl p-3.5 shadow-xs">
+            <div className="bg-purple-50/70 border border-purple-200/80 rounded-xl p-3 shadow-xs">
               <div className="flex items-center justify-between text-purple-700 mb-1">
-                <span className="text-[10px] font-black uppercase tracking-wider">Kode 4</span>
-                <span className="text-[11px] font-mono font-bold bg-purple-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
+                <span className="text-[10px] font-black uppercase tracking-wider">Kode 5</span>
+                <span className="text-[10px] font-mono font-bold bg-purple-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
               </div>
               <div className="text-xs font-black text-slate-900">Tipe / Jenis</div>
-              <p className="text-[11px] text-slate-600 mt-1">01 s/d 15 sub-tipe aset</p>
+              <p className="text-[10px] text-slate-600 mt-1">01 s/d 15 sub-tipe aset</p>
             </div>
 
-            <div className="bg-cyan-50/70 border border-cyan-200/80 rounded-xl p-3.5 shadow-xs">
+            <div className="bg-cyan-50/70 border border-cyan-200/80 rounded-xl p-3 shadow-xs">
               <div className="flex items-center justify-between text-cyan-700 mb-1">
-                <span className="text-[10px] font-black uppercase tracking-wider">Kode 5</span>
-                <span className="text-[11px] font-mono font-bold bg-cyan-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
+                <span className="text-[10px] font-black uppercase tracking-wider">Kode 6</span>
+                <span className="text-[10px] font-mono font-bold bg-cyan-200/60 px-1.5 py-0.5 rounded">2 Digit</span>
               </div>
               <div className="text-xs font-black text-slate-900">Tahun Perolehan</div>
-              <p className="text-[11px] text-slate-600 mt-1">2 digit tahun (2026 → 26)</p>
+              <p className="text-[10px] text-slate-600 mt-1">2 digit tahun (2026 → 26)</p>
             </div>
 
-            <div className="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3.5 shadow-xs">
+            <div className="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3 shadow-xs">
               <div className="flex items-center justify-between text-rose-700 mb-1">
-                <span className="text-[10px] font-black uppercase tracking-wider">Kode 6</span>
-                <span className="text-[11px] font-mono font-bold bg-rose-200/60 px-1.5 py-0.5 rounded">3 Digit</span>
+                <span className="text-[10px] font-black uppercase tracking-wider">Kode 7</span>
+                <span className="text-[10px] font-mono font-bold bg-rose-200/60 px-1.5 py-0.5 rounded">3 Digit</span>
               </div>
               <div className="text-xs font-black text-slate-900">Nomor Urut</div>
-              <p className="text-[11px] text-slate-600 mt-1">001, 002... berbasis prefix</p>
+              <p className="text-[10px] text-slate-600 mt-1">001, 002... berbasis prefix</p>
             </div>
           </div>
 
@@ -478,53 +530,87 @@ export default function AssetCodificationSettings({
               </div>
             </div>
 
-            {/* Table Kode 2: Lokasi Kawasan */}
+            {/* Table Kode 2 & Kode 3: Zona & Lokasi Kawasan */}
             <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="p-1.5 bg-blue-100 text-blue-800 rounded-lg">
-                    <MapPin size={18} />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 bg-blue-100 text-blue-800 rounded-lg">
+                      <MapPin size={18} />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm">Kode 2 & 3 — Zona & Lokasi Aset TMII</h3>
+                      <p className="text-xs text-slate-500">5 Zona Kawasan (1–5) &amp; {ASSET_LOCATION_RULES.length} titik lokasi baku</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">Kode 2 — Kategori Lokasi Kawasan TMII</h3>
-                    <p className="text-xs text-slate-500">Standar 2 digit numerik hierarki zona penempatan fisik aset</p>
+                  <div className="relative w-full sm:w-44">
+                    <Search size={13} className="absolute left-2.5 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchLocRule}
+                      onChange={(e) => setSearchLocRule(e.target.value)}
+                      placeholder="Cari lokasi / kode..."
+                      className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
                   </div>
                 </div>
 
-                <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                {/* Zone filter pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedZoneFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer border ${
+                      selectedZoneFilter === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Semua ({ASSET_LOCATION_RULES.length})
+                  </button>
+                  {ASSET_ZONE_RULES.map(z => {
+                    const count = ASSET_LOCATION_RULES.filter(l => l.zoneCode === z.code).length;
+                    const active = selectedZoneFilter === z.code;
+                    return (
+                      <button
+                        key={z.code}
+                        type="button"
+                        onClick={() => setSelectedZoneFilter(z.code)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer border ${
+                          active
+                            ? 'bg-blue-700 text-white border-blue-800'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {z.code} {z.name} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="overflow-x-auto max-h-[270px] overflow-y-auto border border-slate-100 rounded-xl">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-slate-50 z-10">
                       <tr className="text-slate-700 border-b border-slate-200 font-bold uppercase tracking-wider text-[10px]">
-                        <th className="py-2 px-3">Kode</th>
-                        <th className="py-2 px-3">Kategori Lokasi</th>
-                        <th className="py-2 px-3">Contoh Area di TMII</th>
+                        <th className="py-2 px-3">K2.K3</th>
+                        <th className="py-2 px-3">Zona</th>
+                        <th className="py-2 px-3">Nama Lokasi Aset</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {ASSET_LOCATION_AREA_RULES.map((loc) => {
-                        // Count how many configured locations map to this category
-                        const linkedCount = configuredLocations.filter(cl => {
-                          const res = resolveLocationAreaCode(cl.category || cl.name, configuredLocations);
-                          return res.code === loc.code;
-                        }).length;
-
-                        return (
-                          <tr key={loc.code} className="hover:bg-slate-50/60 transition-colors">
-                            <td className="py-2 px-3 font-mono font-black text-blue-700 bg-blue-50/40 rounded">
-                              {loc.code}
-                            </td>
-                            <td className="py-2 px-3 font-bold text-slate-900">
-                              {loc.name}
-                              {linkedCount > 0 && (
-                                <span className="ml-2 text-[10px] font-normal text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-full border border-blue-100">
-                                  {linkedCount} titik
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2 px-3 text-slate-500 text-[11px]">{loc.description}</td>
-                          </tr>
-                        );
-                      })}
+                      {filteredLocationRules.map((loc) => (
+                        <tr key={loc.combinedCode} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-1.5 px-3 font-mono font-black text-blue-700 bg-blue-50/40 whitespace-nowrap">
+                            {loc.combinedCode}
+                          </td>
+                          <td className="py-1.5 px-3 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                            {loc.zoneCode} • {loc.zoneName}
+                          </td>
+                          <td className="py-1.5 px-3 font-bold text-slate-900">
+                            {loc.name}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -532,12 +618,12 @@ export default function AssetCodificationSettings({
 
               <div className="mt-4 p-3 bg-slate-50 border border-slate-100 rounded-xl text-[11px] text-slate-600 flex items-center gap-2">
                 <Info size={14} className="text-blue-600 shrink-0" />
-                <span>Terhubung dengan <b>Setting Lokasi Aset</b> di menu pengaturan.</span>
+                <span>Terhubung dengan <b>Setting Lokasi Aset</b> &amp; Detail Ruangan di menu pengaturan.</span>
               </div>
             </div>
           </div>
 
-          {/* Section 3 & 4: Kategori & Tipe Aset */}
+          {/* Section 4 & 5: Kategori & Tipe Aset */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4 pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -545,22 +631,33 @@ export default function AssetCodificationSettings({
                   <FolderTree size={18} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Kode 3 & Kode 4 — Kategori & Jenis/Tipe Aset</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">Kode 4 &amp; Kode 5 — Kategori &amp; Jenis/Tipe Aset</h3>
                   <p className="text-xs text-slate-500">
                     Pilih kategori di bawah untuk melihat rincian 2 digit kode tipe/jenis aset sesuai regulasi
                   </p>
                 </div>
               </div>
 
-              <div className="relative w-full md:w-64">
-                <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Cari jenis aset..."
-                  value={searchTermRule}
-                  onChange={(e) => setSearchTermRule(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
+                <div className="relative w-full sm:w-56">
+                  <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Cari jenis aset..."
+                    value={searchTermRule}
+                    onChange={(e) => setSearchTermRule(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadCategoriesExcel}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs shrink-0"
+                  title="Unduh semua kategori & jenis aset dalam format Excel (.xlsx)"
+                >
+                  <FileSpreadsheet size={14} />
+                  <span>Download Excel</span>
+                </button>
               </div>
             </div>
 
@@ -648,382 +745,423 @@ export default function AssetCodificationSettings({
                 <Sparkles size={18} className="text-amber-500" />
                 <span>Simulator Auto-Generate Kode Aset</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Uji coba kombinasi 5 parameter aset untuk melihat kode otomatis yang dihasilkan dan nomor urut selanjutnya.
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                setSimOwnership('BMN');
-                setSimLocationCategory('03');
-                setSimCategory('INF');
-                setSimType('04');
-                setSimYear('2026');
-              }}
-              className="text-xs font-bold text-slate-600 hover:text-blue-600 flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw size={13} />
-              <span>Reset Contoh Dokumen</span>
-            </button>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Uji coba kombinasi 6 parameter aset untuk melihat kode otomatis 7 segmen dan nomor urut selanjutnya.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Input Controls */}
-            <div className="lg:col-span-7 space-y-4">
-              {/* Segmen 1: Kepemilikan */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>1. Entitas Kepemilikan (Kode 1)</span>
-                  <span className="font-mono text-[11px] text-amber-700 bg-amber-50 px-1.5 rounded">3 Karakter</span>
-                </label>
-                <select
-                  value={simOwnership}
-                  onChange={(e) => setSimOwnership(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                >
-                  {ASSET_OWNERSHIP_RULES.map((own) => (
-                    <option key={own.code} value={own.code}>
-                      {own.code} - {own.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          <button
+            onClick={() => {
+              setSimOwnership('BMN');
+              setSimZone('1');
+              setSimLocation('1.03');
+              setSimCategory('INF');
+              setSimType('07');
+              setSimYear('2026');
+            }}
+            className="text-xs font-bold text-slate-600 hover:text-blue-600 flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            <span>Reset Contoh Dokumen</span>
+          </button>
+        </div>
 
-              {/* Segmen 2: Lokasi Kawasan */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>2. Kategori Lokasi Kawasan (Kode 2)</span>
-                  <span className="font-mono text-[11px] text-blue-700 bg-blue-50 px-1.5 rounded">2 Digit</span>
-                </label>
-                <select
-                  value={simLocationCategory}
-                  onChange={(e) => setSimLocationCategory(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                >
-                  {ASSET_LOCATION_AREA_RULES.map((loc) => (
-                    <option key={loc.code} value={loc.code}>
-                      {loc.code} - {loc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Input Controls */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Segmen 1: Kepemilikan */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>1. Entitas Kepemilikan (Kode 1)</span>
+                <span className="font-mono text-[11px] text-amber-700 bg-amber-50 px-1.5 rounded">3 Karakter</span>
+              </label>
+              <select
+                value={simOwnership}
+                onChange={(e) => setSimOwnership(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+              >
+                {ASSET_OWNERSHIP_RULES.map((own) => (
+                  <option key={own.code} value={own.code}>
+                    {own.code} - {own.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              {/* Segmen 3: Kategori Aset */}
+            {/* Segmen 2 & 3: Zona & Lokasi Aset */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>3. Kategori Aset (Kode 3)</span>
-                  <span className="font-mono text-[11px] text-emerald-700 bg-emerald-50 px-1.5 rounded">3 Karakter</span>
+                  <span>2. Zona Kawasan (Kode 2)</span>
+                  <span className="font-mono text-[11px] text-sky-700 bg-sky-50 px-1.5 rounded">1 Digit</span>
                 </label>
                 <select
-                  value={simCategory}
+                  value={simZone}
                   onChange={(e) => {
-                    const newCat = e.target.value;
-                    setSimCategory(newCat);
-                    const catRule = ASSET_CATEGORY_RULES.find(c => c.code === newCat);
-                    if (catRule && catRule.types.length > 0) {
-                      setSimType(catRule.types[0].code);
+                    const newZone = e.target.value;
+                    setSimZone(newZone);
+                    const firstLoc = ASSET_LOCATION_RULES.find(l => l.zoneCode === newZone);
+                    if (firstLoc) {
+                      setSimLocation(firstLoc.combinedCode);
                     }
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
-                  {ASSET_CATEGORY_RULES.map((cat) => (
-                    <option key={cat.code} value={cat.code}>
-                      {cat.code} - {cat.name}
+                  {ASSET_ZONE_RULES.map((z) => (
+                    <option key={z.code} value={z.code}>
+                      {z.code} - Zona {z.name}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Segmen 4: Tipe Aset */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>4. Jenis / Tipe Aset (Kode 4)</span>
-                  <span className="font-mono text-[11px] text-purple-700 bg-purple-50 px-1.5 rounded">2 Digit</span>
+                  <span>3. Lokasi Aset (Kode 3)</span>
+                  <span className="font-mono text-[11px] text-blue-700 bg-blue-50 px-1.5 rounded">2 Digit</span>
                 </label>
                 <select
-                  value={simType}
-                  onChange={(e) => setSimType(e.target.value)}
+                  value={simLocation}
+                  onChange={(e) => setSimLocation(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
-                  {(ASSET_CATEGORY_RULES.find(c => c.code === simCategory)?.types || []).map((t) => (
-                    <option key={t.code} value={t.code}>
-                      {t.code} - {t.name}
+                  {simLocationsForZone.map((loc) => (
+                    <option key={loc.combinedCode} value={loc.combinedCode}>
+                      {loc.code} ({loc.combinedCode}) - {loc.name}
                     </option>
                   ))}
                 </select>
               </div>
+            </div>
 
-              {/* Segmen 5: Tahun Perolehan */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>5. Tahun Perolehan (Kode 5)</span>
-                  <span className="font-mono text-[11px] text-cyan-700 bg-cyan-50 px-1.5 rounded">2 Digit Terakhir</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min="1970"
-                    max="2099"
-                    value={simYear}
-                    onChange={(e) => setSimYear(e.target.value)}
-                    placeholder="Contoh: 2026"
-                    className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                  <div className="flex items-center px-3 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs font-bold font-mono">
-                    Kode 5: {simulatedResult.kode5.code}
-                  </div>
+            {/* Segmen 4: Kategori Aset */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>4. Kategori Aset (Kode 4)</span>
+                <span className="font-mono text-[11px] text-emerald-700 bg-emerald-50 px-1.5 rounded">3 Karakter</span>
+              </label>
+              <select
+                value={simCategory}
+                onChange={(e) => {
+                  const newCat = e.target.value;
+                  setSimCategory(newCat);
+                  const catRule = ASSET_CATEGORY_RULES.find(c => c.code === newCat);
+                  if (catRule && catRule.types.length > 0) {
+                    setSimType(catRule.types[0].code);
+                  }
+                }}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+              >
+                {ASSET_CATEGORY_RULES.map((cat) => (
+                  <option key={cat.code} value={cat.code}>
+                    {cat.code} - {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Segmen 5: Tipe Aset */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>5. Jenis / Tipe Aset (Kode 5)</span>
+                <span className="font-mono text-[11px] text-purple-700 bg-purple-50 px-1.5 rounded">2 Digit</span>
+              </label>
+              <select
+                value={simType}
+                onChange={(e) => setSimType(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+              >
+                {(ASSET_CATEGORY_RULES.find(c => c.code === simCategory)?.types || []).map((t) => (
+                  <option key={t.code} value={t.code}>
+                    {t.code} - {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Segmen 6: Tahun Perolehan */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>6. Tahun Perolehan (Kode 6)</span>
+                <span className="font-mono text-[11px] text-cyan-700 bg-cyan-50 px-1.5 rounded">2 Digit Terakhir</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min="1970"
+                  max="2099"
+                  value={simYear}
+                  onChange={(e) => setSimYear(e.target.value)}
+                  placeholder="Contoh: 2026"
+                  className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <div className="flex items-center px-3 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs font-bold font-mono">
+                  Kode 6: {simulatedResult.kode6.code}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Result Card */}
+          <div className="lg:col-span-5 flex flex-col justify-between bg-gradient-to-br from-slate-900 to-blue-950 p-5 rounded-2xl text-white border border-slate-800 shadow-md">
+            <div>
+              <div className="flex items-center justify-between text-xs text-blue-300 font-bold mb-3">
+                <span>HASIL GENERATE OTOMATIS</span>
+                <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-[10px]">
+                  Siap Digunakan
+                </span>
+              </div>
+
+              {/* Big Code Output */}
+              <div className="bg-black/50 p-4 rounded-xl border border-white/10 text-center relative group">
+                <div className="text-xl md:text-2xl font-black font-mono tracking-wider text-amber-300 select-all">
+                  {simulatedResult.fullCode}
+                </div>
+
+                <button
+                  onClick={() => handleCopy(simulatedResult.fullCode)}
+                  className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {copiedCode ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                  <span>{copiedCode ? 'Tersalin ke Clipboard!' : 'Salin Kode Aset'}</span>
+                </button>
+              </div>
+
+              {/* Breakdown of Segments */}
+              <div className="mt-4 space-y-2 text-xs divide-y divide-white/10">
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Prefix Identifikasi:</span>
+                  <span className="font-mono font-bold text-white">{simulatedResult.prefix}</span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Kepemilikan (K1):</span>
+                  <span className="font-semibold text-amber-300">{simulatedResult.kode1.label} ({simulatedResult.kode1.code})</span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Zona &amp; Lokasi (K2.K3):</span>
+                  <span className="font-semibold text-blue-300 text-right">
+                    {simulatedResult.kode2.label} ({simulatedResult.kode2.code}.{simulatedResult.kode3.code}) &bull; {simulatedResult.kode3.label}
+                  </span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Kategori &amp; Jenis (K4K5):</span>
+                  <span className="font-semibold text-emerald-300 text-right">
+                    {simulatedResult.kode4.label} &bull; {simulatedResult.kode5.label}
+                  </span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Tahun Perolehan (K6):</span>
+                  <span className="font-semibold text-cyan-300">{simulatedResult.kode6.fullYear} (Kode: {simulatedResult.kode6.code})</span>
+                </div>
+                <div className="pt-2 flex justify-between">
+                  <span className="text-slate-400">Nomor Urut (K7):</span>
+                  <span className="font-mono font-black text-rose-300 bg-rose-950/60 px-2 py-0.5 rounded border border-rose-800/60">
+                    {simulatedResult.kode7.sequenceStr}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Live Result Card */}
-            <div className="lg:col-span-5 flex flex-col justify-between bg-gradient-to-br from-slate-900 to-blue-950 p-5 rounded-2xl text-white border border-slate-800 shadow-md">
-              <div>
-                <div className="flex items-center justify-between text-xs text-blue-300 font-bold mb-3">
-                  <span>HASIL GENERATE OTOMATIS</span>
-                  <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-[10px]">
-                    Siap Digunakan
-                  </span>
-                </div>
-
-                {/* Big Code Output */}
-                <div className="bg-black/50 p-4 rounded-xl border border-white/10 text-center relative group">
-                  <div className="text-2xl md:text-3xl font-black font-mono tracking-wider text-amber-300 select-all">
-                    {simulatedResult.fullCode}
-                  </div>
-
-                  <button
-                    onClick={() => handleCopy(simulatedResult.fullCode)}
-                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    {copiedCode ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                    <span>{copiedCode ? 'Tersalin ke Clipboard!' : 'Salin Kode Aset'}</span>
-                  </button>
-                </div>
-
-                {/* Breakdown of Segments */}
-                <div className="mt-4 space-y-2 text-xs divide-y divide-white/10">
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Prefix Identifikasi:</span>
-                    <span className="font-mono font-bold text-white">{simulatedResult.prefix}</span>
-                  </div>
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Kepemilikan:</span>
-                    <span className="font-semibold text-amber-300">{simulatedResult.kode1.label} ({simulatedResult.kode1.code})</span>
-                  </div>
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Lokasi Kawasan:</span>
-                    <span className="font-semibold text-blue-300">{simulatedResult.kode2.label} ({simulatedResult.kode2.code})</span>
-                  </div>
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Kategori & Jenis:</span>
-                    <span className="font-semibold text-emerald-300">
-                      {simulatedResult.kode3.label} &bull; {simulatedResult.kode4.label}
-                    </span>
-                  </div>
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Tahun Perolehan:</span>
-                    <span className="font-semibold text-cyan-300">{simulatedResult.kode5.fullYear} (Kode: {simulatedResult.kode5.code})</span>
-                  </div>
-                  <div className="pt-2 flex justify-between">
-                    <span className="text-slate-400">Nomor Urut Berjalan:</span>
-                    <span className="font-mono font-black text-rose-300 bg-rose-950/60 px-2 py-0.5 rounded border border-rose-800/60">
-                      {simulatedResult.kode6.sequenceStr}
-                    </span>
-                  </div>
-                </div>
+            {/* Database Context */}
+            <div className="mt-5 p-3 bg-white/5 border border-white/10 rounded-xl text-[11px] text-slate-300">
+              <div className="font-bold text-white mb-1 flex items-center gap-1.5">
+                <Info size={13} className="text-blue-400" />
+                <span>Validasi Database Real-time:</span>
               </div>
-
-              {/* Database Context */}
-              <div className="mt-5 p-3 bg-white/5 border border-white/10 rounded-xl text-[11px] text-slate-300">
-                <div className="font-bold text-white mb-1 flex items-center gap-1.5">
-                  <Info size={13} className="text-blue-400" />
-                  <span>Validasi Database Real-time:</span>
-                </div>
-                {simulatedResult.isExistingMatch ? (
-                  <p>
-                    Ditemukan <b>{simulatedResult.totalMatchingAssetsCount} aset</b> dengan prefix yang sama di database. Sistem otomatis memberikan nomor urut berikutnya yaitu <b>{simulatedResult.kode6.sequenceStr}</b>.
-                  </p>
-                ) : (
-                  <p>
-                    Belum ada aset dengan prefix ini di database. Sistem memulai dengan nomor urut <b>001</b>.
-                  </p>
-                )}
-              </div>
+              {simulatedResult.isExistingMatch ? (
+                <p>
+                  Ditemukan <b>{simulatedResult.totalMatchingAssetsCount} aset</b> dengan prefix yang sama di database. Sistem otomatis memberikan nomor urut berikutnya yaitu <b>{simulatedResult.kode7.sequenceStr}</b>.
+                </p>
+              ) : (
+                <p>
+                  Belum ada aset dengan prefix ini di database. Sistem memulai dengan nomor urut <b>001</b>.
+                </p>
+              )}
             </div>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
-      {/* ==================================================================== */}
-      {/* SUB-TAB 3: CODE PARSER (URAI & CEK KODE ASET) */}
-      {/* ==================================================================== */}
-      {activeSubTab === 'parser' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <FileCode2 size={18} className="text-indigo-600" />
-              <span>Inspector & Parser Kode Aset TMII</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Ketikkan kode aset apa saja untuk mengurai arti dan validitas struktur 6 segmennya.
-            </p>
+    {/* ==================================================================== */}
+    {/* SUB-TAB 3: CODE PARSER (URAI & CEK KODE ASET) */}
+    {/* ==================================================================== */}
+    {activeSubTab === 'parser' && (
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
+        <div>
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <FileCode2 size={18} className="text-indigo-600" />
+            <span>Inspector &amp; Parser Kode Aset TMII</span>
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Ketikkan kode aset apa saja untuk mengurai arti dan validitas struktur 7 segmennya.
+          </p>
+        </div>
+
+        <div className="max-w-2xl">
+          <label className="block text-xs font-bold text-slate-700 mb-1">
+            Masukkan Kode Aset untuk Diurai:
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={parseInput}
+              onChange={(e) => setParseInput(e.target.value)}
+              placeholder="Contoh: BMN1.03.INF07.26-001"
+              className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
+            />
+            <button
+              onClick={() => setParseInput('BMN1.03.INF07.26-001')}
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Contoh Dokumen
+            </button>
           </div>
+        </div>
 
-          <div className="max-w-2xl">
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Masukkan Kode Aset untuk Diurai:
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={parseInput}
-                onChange={(e) => setParseInput(e.target.value)}
-                placeholder="Contoh: BMN03.INF04.26-001"
-                className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
-              />
-              <button
-                onClick={() => setParseInput('BMN03.INF04.26-001')}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Contoh Dokumen
-              </button>
-            </div>
-          </div>
-
-          {/* Parser Result Card */}
-          {parsedResult.isValid ? (
-            <div className="border border-emerald-200 bg-emerald-50/40 rounded-2xl p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-emerald-200/70 pb-3">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
-                  <div>
-                    <div className="font-mono text-lg font-black text-emerald-950">
-                      {parsedResult.rawCode}
-                    </div>
-                    <span className="text-xs font-semibold text-emerald-700">
-                      Format Valid Sesuai Regulasi Kodefikasi TMII
-                    </span>
+        {/* Parser Result Card */}
+        {parsedResult.isValid ? (
+          <div className="border border-emerald-200 bg-emerald-50/40 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-emerald-200/70 pb-3">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
+                <div>
+                  <div className="font-mono text-lg font-black text-emerald-950">
+                    {parsedResult.rawCode}
                   </div>
-                </div>
-
-                {/* Registered in Database Badge */}
-                {isParsedCodeRegistered ? (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-100 text-blue-800 border border-blue-200 rounded-full text-xs font-bold">
-                    <Database size={13} />
-                    <span>Terdaftar di Database Aset Tetap</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded-full text-xs font-bold">
-                    <Info size={13} />
-                    <span>Kode Baru (Belum Terdaftar)</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Breakdown Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 1: Pemilik</span>
-                  <span className="text-sm font-mono font-black text-amber-700">{parsedResult.kode1?.code}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode1?.label}>
-                    {parsedResult.kode1?.label}
-                  </span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 2: Lokasi</span>
-                  <span className="text-sm font-mono font-black text-blue-700">{parsedResult.kode2?.code}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode2?.label}>
-                    {parsedResult.kode2?.label}
-                  </span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 3: Kategori</span>
-                  <span className="text-sm font-mono font-black text-emerald-700">{parsedResult.kode3?.code}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode3?.label}>
-                    {parsedResult.kode3?.label}
-                  </span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 4: Tipe</span>
-                  <span className="text-sm font-mono font-black text-purple-700">{parsedResult.kode4?.code}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode4?.label}>
-                    {parsedResult.kode4?.label}
-                  </span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 5: Tahun</span>
-                  <span className="text-sm font-mono font-black text-cyan-700">{parsedResult.kode5?.code}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5">
-                    Tahun {parsedResult.kode5?.fullYear}
-                  </span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 6: Urutan</span>
-                  <span className="text-sm font-mono font-black text-rose-700">{parsedResult.kode6?.sequenceStr}</span>
-                  <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5">
-                    Unit Ke-{parsedResult.kode6?.sequenceNumber}
+                  <span className="text-xs font-semibold text-emerald-700">
+                    Format Valid Sesuai Regulasi Kodefikasi TMII 2026
                   </span>
                 </div>
               </div>
 
-              {/* Narrative explanation */}
-              <div className="bg-white p-3.5 rounded-xl border border-emerald-200 text-xs text-slate-700">
-                <span className="font-bold text-slate-900 block mb-1">Uraian Resmi:</span>
-                <p className="leading-relaxed">{parsedResult.explanation}</p>
-              </div>
-
-              {/* Matched Asset Info if registered */}
-              {matchedRegisteredAsset && (
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900">
-                  <span className="font-bold block mb-1">Detail Aset Terdaftar di Database:</span>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-                    <div><b>Nama Aset:</b> {matchedRegisteredAsset.name}</div>
-                    <div><b>Lokasi Fisik:</b> {matchedRegisteredAsset.location} ({matchedRegisteredAsset.area || '-'})</div>
-                    <div><b>Kondisi:</b> {matchedRegisteredAsset.condition} &bull; Status: {matchedRegisteredAsset.status}</div>
-                  </div>
+              {/* Registered in Database Badge */}
+              {isParsedCodeRegistered ? (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-100 text-blue-800 border border-blue-200 rounded-full text-xs font-bold">
+                  <Database size={13} />
+                  <span>Terdaftar di Database Aset Tetap</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded-full text-xs font-bold">
+                  <Info size={13} />
+                  <span>Kode Baru (Belum Terdaftar)</span>
                 </div>
               )}
             </div>
-          ) : (
-            <div className="border border-red-200 bg-red-50/50 rounded-2xl p-5 flex items-start gap-3">
-              <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-bold text-sm text-red-950">Format Tidak Valid</div>
-                <p className="text-xs text-red-700 mt-1">{parsedResult.errorMessage}</p>
-                <div className="mt-2 text-[11px] text-red-600">
-                  Pola yang benar: <b>[Kode1:3][Kode2:2].[Kode3:3][Kode4:2].[Kode5:2]-[Kode6:3]</b>
-                  <br />Contoh: <code className="font-bold">BMN03.INF04.26-001</code>
-                </div>
+
+            {/* Breakdown Grid (7 Segmen) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 1: Pemilik</span>
+                <span className="text-sm font-mono font-black text-amber-700">{parsedResult.kode1?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode1?.label}>
+                  {parsedResult.kode1?.label}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 2: Zona</span>
+                <span className="text-sm font-mono font-black text-sky-700">{parsedResult.kode2?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode2?.label}>
+                  {parsedResult.kode2?.label}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 3: Lokasi</span>
+                <span className="text-sm font-mono font-black text-blue-700">{parsedResult.kode3?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode3?.label}>
+                  {parsedResult.kode3?.label}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 4: Kategori</span>
+                <span className="text-sm font-mono font-black text-emerald-700">{parsedResult.kode4?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode4?.label}>
+                  {parsedResult.kode4?.label}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 5: Tipe</span>
+                <span className="text-sm font-mono font-black text-purple-700">{parsedResult.kode5?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5" title={parsedResult.kode5?.label}>
+                  {parsedResult.kode5?.label}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 6: Tahun</span>
+                <span className="text-sm font-mono font-black text-cyan-700">{parsedResult.kode6?.code}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5">
+                  Tahun {parsedResult.kode6?.fullYear}
+                </span>
+              </div>
+
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-500 block uppercase">Kode 7: Urutan</span>
+                <span className="text-sm font-mono font-black text-rose-700">{parsedResult.kode7?.sequenceStr}</span>
+                <span className="text-xs text-slate-800 font-semibold block truncate mt-0.5">
+                  Unit Ke-{parsedResult.kode7?.sequenceNumber}
+                </span>
               </div>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* 4. DAFTAR SEMUA KODE ASET STANDAR TMII */}
-      {activeSubTab === 'batch' && (
-        <div className="space-y-6">
-          {/* Header Action Bar */}
-          <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-indigo-500/20 text-indigo-300 rounded-2xl border border-indigo-400/30">
-                  <Database size={22} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-bold">Daftar Kodefikasi Lengkap Portofolio Aset</h2>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-400/20 border border-indigo-300/30 text-indigo-200 font-mono font-bold">
-                      K1K2.K3K4.K5-K6
-                    </span>
+            {/* Narrative explanation */}
+            <div className="bg-white p-3.5 rounded-xl border border-emerald-200 text-xs text-slate-700">
+              <span className="font-bold text-slate-900 block mb-1">Uraian Resmi:</span>
+              <p className="leading-relaxed">{parsedResult.explanation}</p>
+            </div>
+
+            {/* Matched Asset Info if registered */}
+            {matchedRegisteredAsset && (
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900">
+                <span className="font-bold block mb-1">Detail Aset Terdaftar di Database:</span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+                  <div><b>Nama Aset:</b> {matchedRegisteredAsset.name}</div>
+                  <div>
+                    <b>Lokasi Fisik:</b> {matchedRegisteredAsset.location}
+                    {matchedRegisteredAsset.room ? ` — ${matchedRegisteredAsset.room}` : ''} ({matchedRegisteredAsset.area || '-'})
                   </div>
+                  <div><b>Kondisi:</b> {matchedRegisteredAsset.condition} &bull; Status: {matchedRegisteredAsset.status}</div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="border border-red-200 bg-red-50/50 rounded-2xl p-5 flex items-start gap-3">
+            <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-sm text-red-950">Format Tidak Valid</div>
+              <p className="text-xs text-red-700 mt-1">{parsedResult.errorMessage}</p>
+              <div className="mt-2 text-[11px] text-red-600">
+                Pola yang benar: <b>[Kode1:3][Kode2:1].[Kode3:2].[Kode4:3][Kode5:2].[Kode6:2]-[Kode7:3]</b>
+                <br />Contoh: <code className="font-bold">BMN1.03.INF07.26-001</code>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* 4. DAFTAR SEMUA KODE ASET STANDAR TMII */}
+    {activeSubTab === 'batch' && (
+      <div className="space-y-6">
+        {/* Header Action Bar */}
+        <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-indigo-500/20 text-indigo-300 rounded-2xl border border-indigo-400/30">
+                <Database size={22} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold">Daftar Kodefikasi Lengkap Portofolio Aset</h2>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-400/20 border border-indigo-300/30 text-indigo-200 font-mono font-bold">
+                    K1K2.K3.K4K5.K6-K7
+                  </span>
+                </div>
                   <p className="text-xs text-slate-300 mt-0.5">
                     Monitoring dan referensi kodefikasi standar resmi TMII untuk seluruh unit aset tetap terdata.
                   </p>
@@ -1164,7 +1302,7 @@ export default function AssetCodificationSettings({
                           <span className="font-semibold text-slate-800 block truncate max-w-[150px]" title={item.location}>
                             {item.location}
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono">Thn {item.breakdown.k5.fullYear}</span>
+                          <span className="text-[10px] text-slate-500 font-mono">Thn {item.breakdown.k6.fullYear}</span>
                         </td>
                         <td className="py-2.5 px-4 font-mono font-bold text-slate-700">
                           <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px]">

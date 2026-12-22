@@ -118,7 +118,7 @@ export default function InteractiveAssetMap({
   }, [fixedAssets]);
 
   // 1. Helper function to find coordinates for a location string
-  const findCoordinatesForLocation = (locName: string): { latitude: number; longitude: number; region?: string; category?: string } | null => {
+  const findCoordinatesForLocation = (locName: string): { latitude: number; longitude: number; region?: string } | null => {
     if (!locName || !locName.trim()) return null;
     const clean = locName.trim().toLowerCase();
 
@@ -126,19 +126,19 @@ export default function InteractiveAssetMap({
     if (configuredLocations && configuredLocations.length > 0) {
       const match = configuredLocations.find(l => l.name.trim().toLowerCase() === clean);
       if (match && typeof match.latitude === 'number' && typeof match.longitude === 'number') {
-        return { latitude: match.latitude, longitude: match.longitude, region: match.region, category: match.category };
+        return { latitude: match.latitude, longitude: match.longitude, region: match.region };
       }
       // Partial match in configuredLocations
       const partialConfigured = configuredLocations.find(l => clean.includes(l.name.toLowerCase()) || l.name.toLowerCase().includes(clean));
       if (partialConfigured && typeof partialConfigured.latitude === 'number' && typeof partialConfigured.longitude === 'number') {
-        return { latitude: partialConfigured.latitude, longitude: partialConfigured.longitude, region: partialConfigured.region, category: partialConfigured.category };
+        return { latitude: partialConfigured.latitude, longitude: partialConfigured.longitude, region: partialConfigured.region };
       }
     }
 
     // Check DEFAULT_ASSET_LOCATIONS exact match
     const defaultMatch = DEFAULT_ASSET_LOCATIONS.find(l => l.name.trim().toLowerCase() === clean);
     if (defaultMatch && typeof defaultMatch.latitude === 'number' && typeof defaultMatch.longitude === 'number') {
-      return { latitude: defaultMatch.latitude, longitude: defaultMatch.longitude, region: defaultMatch.region, category: defaultMatch.category };
+      return { latitude: defaultMatch.latitude, longitude: defaultMatch.longitude, region: defaultMatch.region };
     }
 
     // Check aliases in DEFAULT_ASSET_LOCATIONS
@@ -146,13 +146,13 @@ export default function InteractiveAssetMap({
       l.aliases?.some(alias => alias.toLowerCase() === clean || clean.includes(alias.toLowerCase()) || alias.toLowerCase().includes(clean))
     );
     if (aliasMatch && typeof aliasMatch.latitude === 'number' && typeof aliasMatch.longitude === 'number') {
-      return { latitude: aliasMatch.latitude, longitude: aliasMatch.longitude, region: aliasMatch.region, category: aliasMatch.category };
+      return { latitude: aliasMatch.latitude, longitude: aliasMatch.longitude, region: aliasMatch.region };
     }
 
     // Partial/Fuzzy lookup (e.g. if asset location is "Anjungan Papua", match "Papua")
     const partialMatch = DEFAULT_ASSET_LOCATIONS.find(l => clean.includes(l.name.toLowerCase()) || l.name.toLowerCase().includes(clean));
     if (partialMatch && typeof partialMatch.latitude === 'number' && typeof partialMatch.longitude === 'number') {
-      return { latitude: partialMatch.latitude, longitude: partialMatch.longitude, region: partialMatch.region, category: partialMatch.category };
+      return { latitude: partialMatch.latitude, longitude: partialMatch.longitude, region: partialMatch.region };
     }
 
     return null;
@@ -542,7 +542,7 @@ export default function InteractiveAssetMap({
             id: `default-${idx}`,
             name: loc.name,
             region: loc.region,
-            category: loc.category,
+            rooms: loc.rooms || [],
             description: loc.description,
             latitude: loc.latitude,
             longitude: loc.longitude,

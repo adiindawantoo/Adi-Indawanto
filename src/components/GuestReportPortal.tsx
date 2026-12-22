@@ -23,11 +23,12 @@ import {
   Wrench,
   Truck,
   Sparkles,
-  Search
+  Search,
+  Building2
 } from 'lucide-react';
 import { collection, addDoc, query, onSnapshot, orderBy, where, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { ConfiguredLocation, DEFAULT_ASSET_LOCATIONS } from '../types';
+import { ConfiguredLocation, getLocationRoomDetails, DEFAULT_ASSET_LOCATIONS } from '../types';
 import TmiiLogo from './TmiiLogo';
 import QRScannerModal from './QRScannerModal';
 
@@ -68,7 +69,8 @@ export default function GuestReportPortal({ onBackToLogin, configuredLocations =
       id: `default-${idx}`,
       name: loc.name,
       region: loc.region,
-      category: loc.category,
+      rooms: loc.rooms || [],
+      roomDetails: loc.roomDetails || [],
       description: loc.description,
       latitude: loc.latitude,
       longitude: loc.longitude,
@@ -96,10 +98,21 @@ export default function GuestReportPortal({ onBackToLogin, configuredLocations =
     return activeLocations.filter(loc => 
       loc.name.toLowerCase().includes(term) ||
       loc.region.toLowerCase().includes(term) ||
+      getLocationRoomDetails(loc).some(r =>
+        r.name.toLowerCase().includes(term) ||
+        (r.floorOrArea && r.floorOrArea.toLowerCase().includes(term))
+      ) ||
       (loc.category && loc.category.toLowerCase().includes(term)) ||
       (loc.description && loc.description.toLowerCase().includes(term))
     );
   }, [activeLocations, locationSearch]);
+
+  const matchedReportRooms = useMemo(() => {
+    const clean = locationArea.trim().toLowerCase();
+    if (!clean) return [];
+    const found = activeLocations.find(l => l.name.toLowerCase() === clean);
+    return getLocationRoomDetails(found);
+  }, [locationArea, activeLocations]);
 
   const groupedLocations = useMemo<Record<string, ConfiguredLocation[]>>(() => {
     const groups: Record<string, ConfiguredLocation[]> = {};
@@ -781,17 +794,52 @@ export default function GuestReportPortal({ onBackToLogin, configuredLocations =
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Detail Lokasi Spesifik / Patokan
+                      Detail Ruangan / Patokan Spesifik
                     </label>
                     <input
                       type="text"
                       value={locationDetail}
                       onChange={(e) => setLocationDetail(e.target.value)}
-                      placeholder="Contoh: Depan Toilet / Samping Pintu Masuk / Lantai 2"
+                      placeholder="Pilih ruangan di bawah atau ketik patokan (mis: Ruang Rapat / Lantai 2)"
                       className="w-full text-xs sm:text-sm px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all"
                     />
+                    {matchedReportRooms.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        <span className="text-[10px] font-extrabold text-indigo-700 uppercase tracking-wider flex items-center gap-1">
+                          <Building2 size={11} />
+                          <span>Pilihan Detail Ruangan ({locationArea}):</span>
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {matchedReportRooms.map(rm => {
+                            const displayLabel = rm.floorOrArea ? `${rm.name} (${rm.floorOrArea})` : rm.name;
+                            const isSelected = locationDetail.trim().toLowerCase() === rm.name.toLowerCase() ||
+                              locationDetail.trim().toLowerCase() === displayLabel.toLowerCase();
+                            return (
+                              <button
+                                key={rm.id}
+                                type="button"
+                                onClick={() => setLocationDetail(isSelected ? '' : displayLabel)}
+                                title={[rm.name, rm.floorOrArea, rm.code, rm.description].filter(Boolean).join(' • ')}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                                }`}
+                              >
+                                <span>{rm.name}</span>
+                                {rm.floorOrArea && (
+                                  <span className={`text-[9px] font-semibold ${isSelected ? 'text-indigo-100' : 'text-sky-700'}`}>
+                                    • {rm.floorOrArea}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     <span className="text-[11px] text-slate-400 mt-1.5 block">
-                      Bantu petugas menemukan titik presisi aset di lapangan
+                      Bantu petugas menemukan titik presisi ruangan atau area aset di lapangan
                     </span>
                   </div>
                 </div>

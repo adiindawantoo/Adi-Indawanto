@@ -709,7 +709,7 @@ export default function FixedAssetsLocations({
             id: `default-${idx}`,
             name: loc.name,
             region: loc.region,
-            category: loc.category,
+            rooms: loc.rooms || [],
             description: loc.description,
             latitude: loc.latitude,
             longitude: loc.longitude,

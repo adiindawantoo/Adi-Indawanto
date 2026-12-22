@@ -22,7 +22,11 @@ import {
   Check,
   Eye,
   Phone,
-  Globe
+  Globe,
+  LayoutGrid,
+  List,
+  ChevronRight,
+  ChevronLeft
 } from 'lucide-react';
 import { getCachedDriveToken, requestGoogleDriveAccess } from '../lib/firebase';
 import { UserTask, AppTheme } from '../types';
@@ -57,6 +61,7 @@ export default function TaskManagement({
   const [categoryFilter, setCategoryFilter] = useState('Semua');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
 
   // Sorting & Pagination States (Default: Tanggal Terkini Descending)
   const [sortColumn, setSortColumn] = useState<string>('createdAt');
@@ -309,10 +314,51 @@ export default function TaskManagement({
   return (
     <div className="space-y-3.5 sm:space-y-6" id="tasks-module">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4" id="tasks-header">
-        <div>
-          <h1 className="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight leading-snug">Task & Pekerjaan tim Asset Management</h1>
-          <p className="text-[11px] sm:text-sm text-gray-500 mt-0.5 leading-snug">Koordinasikan pekerjaan pemeliharaan dan audit aset TMII</p>
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3" id="tasks-header">
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl sm:text-[30px] font-display font-bold text-neutral-900 dark:text-neutral-50 tracking-tight leading-none">
+              Tugas &amp; Board
+            </h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white dark:bg-[#17171A] border border-black/[0.08] dark:border-white/[0.09] text-neutral-600 dark:text-neutral-300 tabular-nums">
+              {tasks.filter(t => t.status === 'Selesai').length} / {tasks.length} selesai
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="inline-flex items-center p-1 rounded-full bg-black/[0.05] dark:bg-white/[0.07]">
+              {[
+                { id: 'board' as const, label: 'Board', icon: LayoutGrid },
+                { id: 'table' as const, label: 'Tabel', icon: List }
+              ].map(mode => {
+                const active = viewMode === mode.id;
+                const Icon = mode.icon;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setViewMode(mode.id)}
+                    className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      active ? 'text-neutral-950' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="task-view-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-full bg-white shadow-xs"
+                      />
+                    )}
+                    <Icon size={13} className="relative z-10" />
+                    <span className="relative z-10">{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 hidden sm:block">
+              Koordinasi pekerjaan pemeliharaan dan audit aset TMII
+            </p>
+          </div>
         </div>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-2">
           {isAdmin && (
@@ -480,7 +526,188 @@ export default function TaskManagement({
         </div>
       </div>
 
+      {/* Task Board View (matching reference video 00:04–00:06) */}
+      {viewMode === 'board' && (() => {
+        const columns: { status: UserTask['status']; label: string; dot: string }[] = [
+          { status: 'Belum Dimulai', label: 'Belum Dimulai', dot: '#71717A' },
+          { status: 'Sedang Berjalan', label: 'Sedang Berjalan', dot: '#3B82F6' },
+          { status: 'Ditunda', label: 'Ditunda', dot: '#F59E0B' },
+          { status: 'Selesai', label: 'Selesai', dot: '#10B981' }
+        ];
+        const statusOrder = columns.map(c => c.status);
+
+        // Apply search, priority, and category filters to board (showing all 4 status columns)
+        const boardTasks = tasks.filter(task => {
+          const matchesSearch =
+            task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            task.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (task.assignee || '').toLowerCase().includes(searchTerm.toLowerCase());
+          const matchesPriority = priorityFilter === 'Semua' || task.priority === priorityFilter;
+          const matchesCategory = categoryFilter === 'Semua' || task.category === categoryFilter;
+          return matchesSearch && matchesPriority && matchesCategory;
+        });
+
+        const getInitials = (name: string) => {
+          const clean = (name || 'TM').trim();
+          const parts = clean.split(/\s+/);
+          if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+          return clean.slice(0, 2).toUpperCase();
+        };
+
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start" id="tasks-kanban-board">
+            {columns.map((col, colIdx) => {
+              const colTasks = boardTasks.filter(t => t.status === col.status);
+              return (
+                <div
+                  key={col.status}
+                  className="bg-black/[0.03] dark:bg-white/[0.035] border border-black/[0.05] dark:border-white/[0.07] rounded-[24px] p-3 flex flex-col gap-2.5 min-h-[260px]"
+                >
+                  {/* Column header */}
+                  <div className="flex items-center justify-between px-2 py-1.5">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: col.dot }}
+                      />
+                      <span className="text-xs font-display font-semibold text-neutral-900 dark:text-neutral-100">
+                        {col.label}
+                      </span>
+                      <span className="text-[11px] font-mono text-neutral-400 dark:text-neutral-500 tabular-nums">
+                        {colTasks.length}
+                      </span>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetForm();
+                          setFormStatus(col.status);
+                          setIsModalOpen(true);
+                        }}
+                        className="w-6 h-6 rounded-full hover:bg-black/[0.07] dark:hover:bg-white/[0.1] flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer"
+                        title={`Tambah tugas ke ${col.label}`}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Cards */}
+                  <div className="space-y-2.5">
+                    {colTasks.length === 0 ? (
+                      <div className="py-10 text-center text-[11px] text-neutral-400 dark:text-neutral-500">
+                        Tidak ada tugas
+                      </div>
+                    ) : (
+                      colTasks.map(task => {
+                        const prevStatus = colIdx > 0 ? statusOrder[colIdx - 1] : null;
+                        const nextStatus = colIdx < statusOrder.length - 1 ? statusOrder[colIdx + 1] : null;
+                        return (
+                          <motion.div
+                            layout
+                            key={task.id}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.16 }}
+                            onClick={() => handleOpenEditModal(task)}
+                            className="studio-card studio-card-hover p-4 cursor-pointer space-y-3 group"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1.5 text-[10px] font-semibold ${
+                                  task.priority === 'Urgent'
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : task.priority === 'Tinggi'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-neutral-500 dark:text-neutral-400'
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    task.priority === 'Urgent'
+                                      ? 'bg-rose-500'
+                                      : task.priority === 'Tinggi'
+                                      ? 'bg-amber-500'
+                                      : 'bg-neutral-400'
+                                  }`}
+                                />
+                                {task.category}
+                              </span>
+
+                              {isAdmin && (
+                                <div
+                                  className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  {prevStatus && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateTask(task.id, { status: prevStatus })}
+                                      className="p-1 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] text-neutral-500 cursor-pointer"
+                                      title={`Pindah ke ${prevStatus}`}
+                                    >
+                                      <ChevronLeft size={13} />
+                                    </button>
+                                  )}
+                                  {nextStatus && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateTask(task.id, { status: nextStatus })}
+                                      className="p-1 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] text-neutral-500 cursor-pointer"
+                                      title={`Pindah ke ${nextStatus}`}
+                                    >
+                                      <ChevronRight size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <div>
+                              <h3 className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2">
+                                {task.title}
+                              </h3>
+                              {task.description && (
+                                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 line-clamp-2">
+                                  {task.description}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.07] flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-6 h-6 rounded-full text-[9px] font-bold text-white flex items-center justify-center shrink-0"
+                                  style={{ backgroundColor: theme.primaryColor }}
+                                  title={task.assignee || 'Belum ditugaskan'}
+                                >
+                                  {getInitials(task.assignee || 'TM')}
+                                </span>
+                                <span className="text-[10.5px] font-mono text-neutral-500 dark:text-neutral-400 truncate tabular-nums">
+                                  {task.dueDate || 'Tanpa tenggat'}
+                                </span>
+                              </div>
+                              {(task.source === 'guest' || task.ticketNumber) && (
+                                <span className="text-[9px] font-mono font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded-md shrink-0">
+                                  Tamu
+                                </span>
+                              )}
+                            </div>
+                          </motion.div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* Task List/Table - completely borderless wrapper */}
+      {viewMode === 'table' && (
       <div className="bg-white rounded-2xl sm:rounded-[24px] shadow-[0_8px_30px_rgba(0,0,0,0.015)] overflow-hidden" id="tasks-table-wrapper">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1000px] text-left border-collapse">
@@ -706,6 +933,7 @@ export default function TaskManagement({
           </div>
         )}
       </div>
+      )}
 
       {/* Add / Edit Task Modal */}
       {isModalOpen && (

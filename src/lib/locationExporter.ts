@@ -1,15 +1,17 @@
 import * as XLSX from 'xlsx';
-import { ConfiguredLocation, FixedAsset, DEFAULT_ASSET_LOCATIONS } from '../types';
+import { ConfiguredLocation, getLocationRoomDetails, FixedAsset, DEFAULT_ASSET_LOCATIONS } from '../types';
 import { getGoogleMapsUrl, getGoogleDirectionsUrl } from './geoUtils';
-import { resolveLocationAreaCode } from './assetCodeGenerator';
+import { resolveZoneAndLocationCode } from './assetCodeGenerator';
 
 export interface LocationExportRow {
   'No': number;
   'Nama Lokasi': string;
   'Wilayah': string;
   'Zona': string;
-  'Kategori Area': string;
-  'Kode Area': string;
+  'Kode Zona (K2)': string;
+  'Kode Lokasi (K3)': string;
+  'Kode Lokasi Gabungan (K2.K3)': string;
+  'Detail Ruangan': string;
   'Deskripsi / Keterangan': string;
   'Titik Koordinat': string;
   'Latitude (Lintang)': number | string;
@@ -92,9 +94,15 @@ export function prepareConfiguredLocationsExportData(
       ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
       : getGoogleDirectionsUrl(cleanName);
 
-    // Resolusi kode area
-    const categoryName = loc.category || defaultRef?.category || 'Area Makro TMII';
-    const areaCodeObj = resolveLocationAreaCode(categoryName, locations);
+    // Resolusi kode zona (K2) & lokasi (K3)
+    const zoneLoc = resolveZoneAndLocationCode(cleanName, loc.region, locations);
+    const roomDetailsList = getLocationRoomDetails(loc);
+    const roomsText = roomDetailsList.length > 0
+      ? roomDetailsList.map(r => {
+          const extra = [r.floorOrArea, r.code].filter(Boolean).join(' • ');
+          return extra ? `${r.name} (${extra})` : r.name;
+        }).join(', ')
+      : '-';
 
     // Hitung aset yang berada di lokasi ini (exact atau contains)
     let assetCount = assetCountMap[lowerName] || 0;
@@ -146,9 +154,11 @@ export function prepareConfiguredLocationsExportData(
       'No': idx + 1,
       'Nama Lokasi': cleanName,
       'Wilayah': loc.region || 'Wilayah TMII',
-      'Zona': shortZone || 'Pusat',
-      'Kategori Area': categoryName,
-      'Kode Area': `[${areaCodeObj.code}] ${areaCodeObj.label}`,
+      'Zona': shortZone || zoneLoc.zoneName,
+      'Kode Zona (K2)': zoneLoc.zoneCode,
+      'Kode Lokasi (K3)': zoneLoc.locationCode,
+      'Kode Lokasi Gabungan (K2.K3)': zoneLoc.combinedCode,
+      'Detail Ruangan': roomsText,
       'Deskripsi / Keterangan': loc.description || defaultRef?.description || '-',
       'Titik Koordinat': coordString,
       'Latitude (Lintang)': hasValidCoords ? lat! : '-',

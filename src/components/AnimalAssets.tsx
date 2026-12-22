@@ -258,14 +258,14 @@ export default function AnimalAssets({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4" id="animals-header">
         <div>
-          <h1 className="text-lg sm:text-2xl font-bold text-gray-900 tracking-tight leading-snug">Database Satwa Wahana</h1>
+          <h1 className="text-lg sm:text-[22px] font-bold text-gray-900 tracking-tight leading-snug">Database Satwa Wahana</h1>
           <p className="text-[11px] sm:text-sm text-gray-500 mt-0.5 leading-snug">Pendataan dan inventarisasi koleksi satwa TMII (Nama Satwa, Latin, Jenis, Lokasi, Kesehatan)</p>
         </div>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-2">
           {isAdmin && (
             <button 
               onClick={() => setIsImportOpen(!isImportOpen)}
-              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:py-2 sm:px-4 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer border border-transparent ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:h-[30px] sm:py-0 sm:px-4 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer border border-transparent ${
                 isImportOpen 
                   ? 'text-white' 
                   : 'bg-white hover:bg-gray-50 text-gray-700 shadow-sm'
@@ -279,7 +279,7 @@ export default function AnimalAssets({
           )}
           <button 
             onClick={handleExport}
-            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:py-2 sm:px-4 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:h-[30px] sm:py-0 sm:px-4 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer"
             id="btn-export-animals"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] text-emerald-600 shrink-0" />
@@ -287,7 +287,7 @@ export default function AnimalAssets({
           </button>
           <button 
             onClick={handleOpenAddModal}
-            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 sm:gap-2 text-white font-semibold text-xs sm:text-sm py-2 px-3 sm:py-2 sm:px-4 rounded-lg sm:rounded-xl shadow-md transition-colors cursor-pointer"
+            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 sm:gap-2 text-white font-semibold text-xs sm:text-sm py-2 px-3 sm:h-[30px] sm:py-0 sm:px-4 rounded-lg sm:rounded-xl shadow-md transition-colors cursor-pointer"
             style={{ backgroundColor: theme.primaryColor }}
             id="btn-add-animal"
           >

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FixedAsset, AppTheme, AssetTransfer, ConfiguredLocation, DEFAULT_ASSET_LOCATIONS, TmiiRegionName } from '../types';
+import { FixedAsset, AppTheme, AssetTransfer, ConfiguredLocation, getLocationRoomDetails, DEFAULT_ASSET_LOCATIONS, TmiiRegionName } from '../types';
 import { db } from '../lib/firebase';
 import { collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc } from 'firebase/firestore';
 import { ArrowRight, FileText, Printer, Check, Search, Calendar, MapPin, User, Plus, X, History, RefreshCw, Trash2 } from 'lucide-react';
@@ -31,6 +31,8 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
       name: loc.name,
       region: loc.region,
       description: loc.description,
+      rooms: loc.rooms || [],
+      roomDetails: loc.roomDetails || [],
       createdAt: ''
     }));
   }, [configuredLocations]);
@@ -42,6 +44,7 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
   const [selectedAssetId, setSelectedAssetId] = useState('');
   const [destinationArea, setDestinationArea] = useState('');
   const [destinationLocation, setDestinationLocation] = useState('');
+  const [destinationRoom, setDestinationRoom] = useState('');
   const [senderName, setSenderName] = useState('');
   const [receiverName, setReceiverName] = useState('');
   const [assetManagerName, setAssetManagerName] = useState(currentUserDisplayName || 'Asset Management TMII');
@@ -91,6 +94,16 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
     return assets.find(a => a.id === selectedAssetId) || null;
   }, [assets, selectedAssetId]);
 
+  const matchedDestinationLocation = useMemo(() => {
+    const clean = destinationLocation.trim().toLowerCase();
+    if (!clean) return undefined;
+    return activeLocationsList.find(l => l.name.toLowerCase() === clean);
+  }, [destinationLocation, activeLocationsList]);
+
+  const matchedDestinationRooms = useMemo(() => {
+    return getLocationRoomDetails(matchedDestinationLocation);
+  }, [matchedDestinationLocation]);
+
   // Generate a standard document number automatically
   useEffect(() => {
     if (selectedAsset) {
@@ -127,8 +140,10 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
         assetName: selectedAsset.name,
         originArea: selectedAsset.area || 'Tidak Ada Area',
         originLocation: selectedAsset.location || 'Tidak Ada Lokasi',
+        originRoom: selectedAsset.room || '',
         destinationArea: destinationArea || '-',
         destinationLocation: destinationLocation,
+        destinationRoom: destinationRoom.trim(),
         transferDate: transferDate,
         senderName: senderName,
         receiverName: receiverName,
@@ -141,10 +156,11 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
       // 1. Save transfer record to Firestore
       const docRef = await addDoc(collection(db, 'fixed_asset_transfers'), transferData);
       
-      // 2. Update physical asset location & area in Firestore
+      // 2. Update physical asset location, room & area in Firestore
       const updatedAsset: FixedAsset = {
         ...selectedAsset,
         location: destinationLocation,
+        room: destinationRoom.trim(),
         area: destinationArea || selectedAsset.area || '-'
       };
       await onUpdateAsset(updatedAsset);
@@ -154,7 +170,9 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
         ...transferData
       };
 
-      setSuccessMessage(`Aset "${selectedAsset.name}" berhasil dipindahkan ke lokasi "${destinationLocation}".`);
+      setSuccessMessage(
+        `Aset "${selectedAsset.name}" berhasil dipindahkan ke lokasi "${destinationLocation}"${destinationRoom.trim() ? ` (Ruangan: ${destinationRoom.trim()})` : ''}.`
+      );
       
       // Open BAST modal for printing immediately!
       setPreviewTransfer(createdTransfer);
@@ -164,6 +182,7 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
       setAssetSearch('');
       setDestinationArea('');
       setDestinationLocation('');
+      setDestinationRoom('');
       setSenderName('');
       setReceiverName('');
       setReason('');
@@ -384,6 +403,10 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                       </span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="font-semibold text-slate-400">Titik Ruangan Saat Ini:</span>
+                      <span className="font-bold text-indigo-700">{selectedAsset.room || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="font-semibold text-slate-400">Area Asal:</span>
                       <span className="font-bold text-slate-700">{selectedAsset.area || '-'}</span>
                     </div>
@@ -394,7 +417,7 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                   </div>
                 )}
 
-                {/* Destination location & area */}
+                {/* Destination location, room & area */}
                 <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
@@ -406,12 +429,56 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                         setDestinationLocation(val);
                         if (matched) {
                           setDestinationArea(matched.region);
+                          const rooms = getLocationRoomDetails(matched);
+                          if (rooms.length > 0 && !rooms.some(r => r.name.toLowerCase() === destinationRoom.trim().toLowerCase())) {
+                            setDestinationRoom('');
+                          }
                         }
                       }}
                       locations={configuredLocations}
                       placeholder="Ketik atau pilih lokasi tujuan mutasi..."
                       required
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                      Titik Ruangan Tujuan <span className="normal-case font-normal text-[11px] text-slate-400">(Opsional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={destinationRoom}
+                      onChange={e => setDestinationRoom(e.target.value)}
+                      placeholder="Ketik atau pilih titik ruangan tujuan (mis: Ruang Rapat, Lantai 2)..."
+                      className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-xs border border-slate-200 font-semibold text-gray-800"
+                    />
+                    {matchedDestinationRooms.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {matchedDestinationRooms.map(rm => {
+                          const isSelected = destinationRoom.trim().toLowerCase() === rm.name.toLowerCase();
+                          return (
+                            <button
+                              key={rm.id}
+                              type="button"
+                              onClick={() => setDestinationRoom(isSelected ? '' : rm.name)}
+                              title={[rm.name, rm.floorOrArea, rm.code, rm.description].filter(Boolean).join(' • ')}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                              }`}
+                            >
+                              <span>{rm.name}</span>
+                              {rm.floorOrArea && (
+                                <span className={`text-[9px] font-semibold ${isSelected ? 'text-indigo-100' : 'text-sky-700'}`}>
+                                  • {rm.floorOrArea}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -562,10 +629,14 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                             <div className="font-mono text-[9px] text-slate-400 mt-0.5">{t.assetCode}</div>
                           </td>
                           <td className="py-3.5 px-3">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-slate-500">{t.originLocation}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-500">
+                                {t.originLocation}{t.originRoom ? ` (${t.originRoom})` : ''}
+                              </span>
                               <ArrowRight size={10} className="text-slate-300 shrink-0" />
-                              <span className="font-bold text-indigo-600" style={{ color: theme.primaryColor }}>{t.destinationLocation}</span>
+                              <span className="font-bold text-indigo-600" style={{ color: theme.primaryColor }}>
+                                {t.destinationLocation}{t.destinationRoom ? ` (${t.destinationRoom})` : ''}
+                              </span>
                             </div>
                             <div className="text-[10px] text-slate-400 mt-0.5">{t.reason}</div>
                           </td>
@@ -734,7 +805,14 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                     </tr>
                     <tr>
                       <td className="border border-slate-900 p-2 font-bold">Lokasi Asal</td>
-                      <td className="border border-slate-900 p-2 font-semibold">{previewTransfer.originLocation}</td>
+                      <td className="border border-slate-900 p-2 font-semibold">
+                        {previewTransfer.originLocation}
+                        {previewTransfer.originRoom && (
+                          <span className="block text-[9px] font-normal text-slate-600 mt-0.5">
+                            Titik Ruangan: {previewTransfer.originRoom}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                     <tr>
                       <td className="border border-slate-900 p-2 font-bold font-semibold text-indigo-600" style={{ color: theme.primaryColor }}>Area Baru / Tujuan</td>
@@ -742,7 +820,14 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                     </tr>
                     <tr>
                       <td className="border border-slate-900 p-2 font-bold font-semibold text-indigo-600" style={{ color: theme.primaryColor }}>Lokasi Baru / Tujuan</td>
-                      <td className="border border-slate-900 p-2 font-bold text-indigo-600" style={{ color: theme.primaryColor }}>{previewTransfer.destinationLocation}</td>
+                      <td className="border border-slate-900 p-2 font-bold text-indigo-600" style={{ color: theme.primaryColor }}>
+                        {previewTransfer.destinationLocation}
+                        {previewTransfer.destinationRoom && (
+                          <span className="block text-[9px] font-semibold text-slate-700 mt-0.5">
+                            Titik Ruangan: {previewTransfer.destinationRoom}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                     <tr>
                       <td className="border border-slate-900 p-2 font-bold">Keterangan / Alasan</td>
@@ -872,7 +957,14 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                 </tr>
                 <tr>
                   <td className="border border-black p-2.5 font-bold">Lokasi Asal</td>
-                  <td className="border border-black p-2.5 font-semibold">{previewTransfer.originLocation}</td>
+                  <td className="border border-black p-2.5 font-semibold">
+                    {previewTransfer.originLocation}
+                    {previewTransfer.originRoom && (
+                      <div className="text-[10px] font-normal text-gray-700 mt-0.5">
+                        Titik Ruangan: {previewTransfer.originRoom}
+                      </div>
+                    )}
+                  </td>
                 </tr>
                 <tr>
                   <td className="border border-black p-2.5 font-bold">Area Baru / Tujuan</td>
@@ -880,7 +972,14 @@ export default function FixedAssetsMutation({ assets, theme, configuredLocations
                 </tr>
                 <tr>
                   <td className="border border-black p-2.5 font-bold">Lokasi Baru / Tujuan</td>
-                  <td className="border border-black p-2.5 font-bold">{previewTransfer.destinationLocation}</td>
+                  <td className="border border-black p-2.5 font-bold">
+                    {previewTransfer.destinationLocation}
+                    {previewTransfer.destinationRoom && (
+                      <div className="text-[10px] font-semibold text-gray-800 mt-0.5">
+                        Titik Ruangan: {previewTransfer.destinationRoom}
+                      </div>
+                    )}
+                  </td>
                 </tr>
                 <tr>
                   <td className="border border-black p-2.5 font-bold">Keterangan / Alasan</td>
