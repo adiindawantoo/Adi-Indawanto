@@ -1416,5 +1416,46 @@ export interface AssetMaintenance {
   createdAt: string;
 }
 
+export type MaturityYearPhase = '2027' | '2028' | '2029' | '2030';
+export type MaturityStatus = 'Belum Mulai' | 'Berjalan' | 'Selesai';
+export type MaturityQuarter = 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
+export interface MaturityInitiative {
+  id: string;
+  phase: MaturityYearPhase;
+  focus: string;
+  title: string;
+  pic: string;
+  status: MaturityStatus;
+  progress: number; // 0-100
+  startQuarter: MaturityQuarter;
+  endQuarter: MaturityQuarter;
+  weight: number; // percentage/relative weight for custom weighting
+  notes?: string;
+}
 
+export interface GovernanceDimension {
+  id: string;
+  dimension: string;
+  target2026: string;
+  target2027: string;
+  target2028: string;
+  target2029: string;
+}
+
+export interface MaturityScaleLevel {
+  level: number;
+  label: string;
+  range: string;
+  description: string;
+  targetYear?: string;
+}
+
+export interface MaturityConfig {
+  initiatives: MaturityInitiative[];
+  dimensions: GovernanceDimension[];
+  weightMode: 'auto' | 'custom';
+  phaseWeights: Record<MaturityYearPhase, number>;
+  updatedAt?: string;
+  updatedBy?: string;
+}

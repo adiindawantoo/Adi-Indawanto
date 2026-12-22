@@ -211,6 +211,20 @@
         "createdAt": { "type": "string" }
       },
       "required": ["assetId", "assetCode", "assetName", "maintenanceDate", "description", "cost"]
+    },
+    "asset_maturity_config": {
+      "title": "Asset Maturity Config",
+      "description": "IAM 0-5 maturity roadmap initiatives, editable governance dimensions, and weighting configuration",
+      "type": "object",
+      "properties": {
+        "initiatives": { "type": "array" },
+        "dimensions": { "type": "array" },
+        "weightMode": { "type": "string", "enum": ["auto", "custom"] },
+        "phaseWeights": { "type": "object" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["initiatives", "dimensions", "weightMode"]
     }
   },
   "firestore": {
@@ -253,6 +267,10 @@
     "asset_maintenances": {
       "schema": "asset_maintenance",
       "description": "Asset maintenance records and costs"
+    },
+    "asset_maturity_config": {
+      "schema": "asset_maturity_config",
+      "description": "Milestones & maturity roadmap configuration"
     }
   }
 }

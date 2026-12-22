@@ -474,17 +474,6 @@ export default function Dashboard({
       ? `${mainLinePath} L ${linePoints[linePoints.length - 1].x.toFixed(1)} ${chartH - padB} L ${linePoints[0].x.toFixed(1)} ${chartH - padB} Z`
       : '';
 
-  const themeBadgeShort = (() => {
-    switch (theme.id) {
-      case 'sumatera': return 'Songket Minang';
-      case 'kalimantan': return 'Ukir Dayak';
-      case 'sulawesi': return 'Ukir Toraja';
-      case 'papua': return 'Seni Asmat';
-      case 'jawa':
-      default: return 'Kawung Kraton';
-    }
-  })();
-
   return (
     <div className="space-y-5 md:space-y-6 pb-8 font-sans">
       {/* Page Title Row (matches reference video 00:00 & 00:02) */}
@@ -536,7 +525,7 @@ export default function Dashboard({
             </div>
 
             <span className="text-xs text-neutral-500 dark:text-neutral-400 font-medium capitalize">
-              {monthLabel} · Tema {themeBadgeShort}
+              {monthLabel}
             </span>
           </div>
         </div>
@@ -583,7 +572,7 @@ export default function Dashboard({
                 onClick={() => setActiveTab('fixed-assets')}
                 className="studio-card-dark p-5 text-left relative overflow-hidden cursor-pointer flex flex-col justify-between min-h-[158px] group"
               >
-                <div className="absolute -right-6 -bottom-6 opacity-[0.09] pointer-events-none">
+                <div className="absolute -right-6 -bottom-6 opacity-[0.29] pointer-events-none">
                   <CulturalMotifIcon themeId={theme.id} size={130} color="#F5E6B8" />
                 </div>
                 <div className="flex items-start justify-between relative z-10">
@@ -704,7 +693,7 @@ export default function Dashboard({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
               {/* Left Dark Hero Gauge Card */}
               <div className="lg:col-span-5 studio-card-dark p-6 relative overflow-hidden flex flex-col justify-between min-h-[340px]">
-                <div className="absolute -right-8 -top-8 opacity-[0.07] pointer-events-none">
+                <div className="absolute -right-8 -top-8 opacity-[0.27] pointer-events-none">
                   <CulturalMotifIcon themeId={theme.id} size={180} color="#F5E6B8" />
                 </div>
 
@@ -717,9 +706,6 @@ export default function Dashboard({
                       Rata-rata kondisi 5 domain aset TMII
                     </p>
                   </div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/10 text-white/75">
-                    {themeBadgeShort}
-                  </span>
                 </div>
 
                 <div className="relative z-10 my-4">

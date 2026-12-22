@@ -22,7 +22,7 @@
   --text-muted: #8E8E95;
   --theme-primary: #900C3F;
   --theme-dark: #3B0E22;
-  --theme-soft: rgba(144, 12, 63, 0.10);
+  --theme-soft: rgba(144, 12, 63, 0.30);
 }
 
 .dark {
@@ -89,7 +89,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .studio-card-dark {
-  background: linear-gradient(155deg, #161619 0%, #0E0E10 65%, color-mix(in srgb, var(--theme-primary) 22%, #0B0B0D) 100%);
+  background: linear-gradient(155deg, #161619 0%, #0E0E10 55%, color-mix(in srgb, var(--theme-primary) 42%, #0B0B0D) 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 24px;
   color: #F7F7F5;
@@ -97,7 +97,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .studio-rail {
-  background: linear-gradient(180deg, #141416 0%, #0F0F11 75%, color-mix(in srgb, var(--theme-primary) 28%, #0E0E10) 100%);
+  background: linear-gradient(180deg, #141416 0%, #0F0F11 65%, color-mix(in srgb, var(--theme-primary) 48%, #0E0E10) 100%);
   border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.42);
 }

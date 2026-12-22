@@ -35,7 +35,8 @@ import {
   DEFAULT_ASSET_CATEGORIES,
   TmiiRegionName,
   AppTheme,
-  APP_THEMES
+  APP_THEMES,
+  MaturityConfig
 } from './types';
 import { 
   LayoutDashboard, 
@@ -63,7 +64,8 @@ import {
   ClipboardCheck,
   ArrowLeftRight,
   Wrench,
-  TrendingDown
+  TrendingDown,
+  Target
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -87,6 +89,12 @@ import TmiiLogo from './components/TmiiLogo';
 import BatikBackground, { BatikKawung, BatikSongket, BatikDayak, BatikToraja, BatikAsmat } from './components/BatikBackground';
 import AddToHomeScreenModal from './components/AddToHomeScreenModal';
 import GuestReportPortal from './components/GuestReportPortal';
+import MilestonesMaturity from './components/MilestonesMaturity';
+import {
+  DEFAULT_MATURITY_CONFIG,
+  loadLocalMaturityConfig,
+  saveLocalMaturityConfig
+} from './lib/maturityDefaults';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -98,7 +106,7 @@ export default function App() {
   const whitelistUnsubscribeRef = useRef<(() => void) | null>(null);
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'fixed-assets' | 'fixed-assets-depreciation' | 'fixed-assets-maintenance' | 'fixed-assets-tagging' | 'fixed-assets-mutation' | 'fixed-assets-opname' | 'fixed-assets-locations' | 'animals' | 'cctv' | 'mep' | 'museum' | 'whitelist'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'milestones' | 'fixed-assets' | 'fixed-assets-depreciation' | 'fixed-assets-maintenance' | 'fixed-assets-tagging' | 'fixed-assets-mutation' | 'fixed-assets-opname' | 'fixed-assets-locations' | 'animals' | 'cctv' | 'mep' | 'museum' | 'whitelist'>('dashboard');
 
   const [isFixedAssetsMenuOpen, setIsFixedAssetsMenuOpen] = useState(false);
   const [isAddToHomeModalOpen, setIsAddToHomeModalOpen] = useState(false);
@@ -145,6 +153,7 @@ export default function App() {
   const [allowedEmails, setAllowedEmails] = useState<AllowedEmail[]>([]);
   const [assetLocations, setAssetLocations] = useState<ConfiguredLocation[]>([]);
   const [assetCategories, setAssetCategories] = useState<ConfiguredCategory[]>([]);
+  const [maturityConfig, setMaturityConfig] = useState<MaturityConfig>(() => loadLocalMaturityConfig());
 
   const isUserAdmin = () => {
     if (!currentUser) return false;
@@ -235,7 +244,7 @@ export default function App() {
     const root = document.documentElement;
     root.style.setProperty('--theme-primary', currentTheme.primaryColor);
     root.style.setProperty('--theme-dark', currentTheme.darkAccent);
-    root.style.setProperty('--theme-soft', `${currentTheme.primaryColor}18`);
+    root.style.setProperty('--theme-soft', `${currentTheme.primaryColor}4C`);
   }, [currentTheme]);
 
   // Close header popovers on outside click
@@ -475,6 +484,32 @@ export default function App() {
       handleFirestoreError(err, OperationType.LIST, 'asset_category');
     });
 
+    // Listen to Milestones & Asset Maturity Configuration
+    const maturityDocRef = doc(db, 'asset_maturity_config', 'main');
+    const unsubscribeMaturity = onSnapshot(maturityDocRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const raw = snapshot.data() as Partial<MaturityConfig>;
+        const merged: MaturityConfig = {
+          ...DEFAULT_MATURITY_CONFIG,
+          ...raw,
+          phaseWeights: {
+            ...DEFAULT_MATURITY_CONFIG.phaseWeights,
+            ...(raw.phaseWeights || {})
+          },
+          dimensions: Array.isArray(raw.dimensions)
+            ? raw.dimensions
+            : DEFAULT_MATURITY_CONFIG.dimensions,
+          initiatives: Array.isArray(raw.initiatives)
+            ? raw.initiatives
+            : DEFAULT_MATURITY_CONFIG.initiatives
+        };
+        setMaturityConfig(merged);
+        saveLocalMaturityConfig(merged);
+      }
+    }, (err) => {
+      console.warn('Konfigurasi Milestones menggunakan cache lokal sementara:', err?.message || err);
+    });
+
     return () => {
       unsubscribeTasks();
       unsubscribeFA();
@@ -484,6 +519,7 @@ export default function App() {
       unsubscribeMuseum();
       unsubscribeLocations();
       unsubscribeCategories();
+      unsubscribeMaturity();
     };
   }, [currentUser]);
 
@@ -553,6 +589,33 @@ export default function App() {
       await deleteDoc(doc(db, 'task', id));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `task/${id}`);
+    }
+  };
+
+  // -- Milestones & Asset Maturity Configuration --
+  const handleSaveMaturityConfig = async (next: MaturityConfig) => {
+    const sanitized: MaturityConfig = JSON.parse(JSON.stringify({
+      ...next,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUser?.email || next.updatedBy || 'local'
+    }));
+    setMaturityConfig(sanitized);
+    saveLocalMaturityConfig(sanitized);
+
+    if (!isUserAdmin()) {
+      setToastType('info');
+      setToastMessage('Perubahan disimpan sementara di perangkat lokal.');
+      return;
+    }
+
+    try {
+      await setDoc(doc(db, 'asset_maturity_config', 'main'), sanitized);
+      setToastType('success');
+      setToastMessage('Data Milestones & Kematangan Aset tersimpan ke cloud.');
+    } catch (err) {
+      console.error('Gagal menyimpan konfigurasi Milestones ke Firestore:', err);
+      setToastType('error');
+      setToastMessage('Tersimpan lokal, namun gagal sinkron ke cloud.');
     }
   };
 
@@ -1082,9 +1145,8 @@ export default function App() {
           </div>
 
           <div className="z-10 flex items-center justify-between">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center">
               <TmiiLogo height="2.4rem" color="#FFFFFF" />
-              <span className="text-sm font-display font-bold tracking-tight">TMII</span>
             </div>
             <span className="text-[11px] font-mono text-white/55 tracking-wide">
               Taman Mini Indonesia Indah
@@ -1138,9 +1200,8 @@ export default function App() {
           <BatikBackground themeId={currentTheme.id} />
 
           <div className="flex items-center justify-between z-10 w-full" id="auth-header">
-            <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="flex items-center lg:hidden">
               <TmiiLogo height="2.2rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
-              <span className="text-sm font-display font-bold tracking-tight">TMII</span>
             </div>
             <div className="hidden lg:block text-xs font-medium text-neutral-500 dark:text-neutral-400">
               Portal Resmi Manajemen Aset
@@ -1239,6 +1300,7 @@ export default function App() {
   const topNavItems = [
     { id: 'dashboard', label: 'Dashboard', count: null, match: activeTab === 'dashboard' },
     { id: 'tasks', label: 'Tugas', count: tasks.length, match: activeTab === 'tasks' },
+    { id: 'milestones', label: 'Milestones', count: null, match: activeTab === 'milestones' },
     { id: 'fixed-assets', label: 'Aset Tetap', count: fixedAssets.length, match: activeTab.startsWith('fixed-assets') },
     { id: 'animals', label: 'Satwa', count: animals.length, match: activeTab === 'animals' },
     { id: 'cctv', label: 'CCTV', count: cctvs.length, match: activeTab === 'cctv' },
@@ -1250,6 +1312,7 @@ export default function App() {
   const railItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, match: activeTab === 'dashboard' },
     { id: 'tasks', label: 'Tugas & Board', icon: CheckSquare, match: activeTab === 'tasks' },
+    { id: 'milestones', label: 'Milestones & Kematangan', icon: Target, match: activeTab === 'milestones' },
     { id: 'fixed-assets', label: 'Aset Tetap', icon: Database, match: activeTab === 'fixed-assets' || activeTab === 'fixed-assets-depreciation' || activeTab === 'fixed-assets-maintenance' },
     { id: 'fixed-assets-locations', label: 'Peta Sebaran', icon: MapPin, match: activeTab === 'fixed-assets-locations' },
     { id: 'fixed-assets-tagging', label: 'Cetak Tagging', icon: QrCode, match: activeTab === 'fixed-assets-tagging' },
@@ -1303,18 +1366,16 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+            className="flex items-center cursor-pointer group shrink-0"
+            aria-label="Beranda TMII"
           >
-            <TmiiLogo height="2.15rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
-            <span className="text-[15px] font-display font-bold tracking-tight text-neutral-900 dark:text-white whitespace-nowrap hidden sm:inline">
-              TMII
-            </span>
+            <TmiiLogo height="2.25rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
           </button>
         </div>
 
         {/* Center: Horizontal Navigation Tabs with animated layoutId dark pill */}
         <nav
-          className="hidden lg:flex items-center gap-0.5 px-1 py-1 rounded-full bg-black/[0.035] dark:bg-white/[0.045] border border-black/[0.04] dark:border-white/[0.06] overflow-x-auto no-scrollbar max-w-[66vw]"
+          className="hidden lg:flex items-center gap-0.5 px-1 py-1 rounded-full bg-black/[0.035] dark:bg-white/[0.045] border border-black/[0.04] dark:border-white/[0.06] overflow-x-auto no-scrollbar max-w-[74vw]"
           id="top-nav"
           aria-label="Navigasi Utama"
         >
@@ -1371,8 +1432,8 @@ export default function App() {
                 {currentTheme.id === 'sulawesi' && <BatikToraja size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
                 {currentTheme.id === 'papua' && <BatikAsmat size={15} color={isDarkMode ? '#F5E6B8' : currentTheme.primaryColor} />}
               </span>
-              <span className="hidden xl:inline capitalize text-[11.5px] font-semibold">
-                {currentTheme.id}
+              <span className="hidden sm:inline text-[11.5px] font-semibold">
+                Tema
               </span>
             </button>
 
@@ -1656,11 +1717,8 @@ export default function App() {
                 className="relative w-72 max-w-[82vw] bg-white dark:bg-[#141416] h-full shadow-2xl flex flex-col z-10 border-r border-black/[0.08] dark:border-white/[0.09]"
               >
                 <div className="p-5 border-b flex items-center justify-between border-black/[0.06] dark:border-white/[0.08]">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center">
                     <TmiiLogo height="2.4rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
-                    <span className="text-base font-display font-bold tracking-tight text-neutral-900 dark:text-white">
-                      TMII
-                    </span>
                   </div>
                   <button
                     onClick={() => setIsMobileMenuOpen(false)}
@@ -1714,6 +1772,7 @@ export default function App() {
                   {[
                     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                     { id: 'tasks', label: 'Tugas & Board', icon: CheckSquare },
+                    { id: 'milestones', label: 'Milestones & Kematangan', icon: Target },
                   ].map(item => {
                     const isActive = activeTab === item.id;
                     const Icon = item.icon;
@@ -1898,6 +1957,16 @@ export default function App() {
                   isAdmin={isUserAdmin()}
                   theme={currentTheme}
                   userEmail={currentUser?.displayName || currentUser?.email}
+                />
+              )}
+
+              {activeTab === 'milestones' && (
+                <MilestonesMaturity
+                  config={maturityConfig}
+                  onSaveConfig={handleSaveMaturityConfig}
+                  isAdmin={isUserAdmin()}
+                  theme={currentTheme}
+                  userEmail={currentUser?.email}
                 />
               )}
 

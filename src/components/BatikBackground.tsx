@@ -156,26 +156,63 @@ export default function BatikBackground({ themeId = 'jawa' }: BatikBackgroundPro
     }
   };
 
+  const getDarkGlowColor = () => {
+    switch (themeId) {
+      case 'sumatera':
+      case 'orchid':
+        return '#C2185B';
+      case 'kalimantan':
+        return '#16A085';
+      case 'sulawesi':
+      case 'terracotta':
+        return '#D35400';
+      case 'papua':
+      case 'saffron':
+        return '#8E44AD';
+      case 'jawa':
+      case 'violet':
+      default:
+        return '#2E6B9E';
+    }
+  };
+
   const color = getColor();
+  const darkColor = getDarkGlowColor();
 
   return (
     <div className="fixed inset-0 overflow-hidden pointer-events-none select-none z-0 no-print">
-      {/* Soft corner cultural atmosphere */}
+      {/* Cultural corner atmosphere (+20% opacity) */}
       <div
-        className="absolute -top-48 -right-40 w-[520px] h-[520px] rounded-full blur-[160px] transition-colors duration-700 opacity-[0.06] dark:opacity-[0.14]"
+        className="absolute -top-48 -right-40 w-[560px] h-[560px] rounded-full blur-[150px] transition-colors duration-700 opacity-[0.26] dark:hidden"
         style={{ backgroundColor: color }}
       />
       <div
-        className="absolute -bottom-56 -left-32 w-[480px] h-[480px] rounded-full blur-[160px] transition-colors duration-700 opacity-[0.045] dark:opacity-[0.10]"
+        className="hidden dark:block absolute -top-48 -right-40 w-[560px] h-[560px] rounded-full blur-[150px] transition-colors duration-700 opacity-[0.34]"
+        style={{ backgroundColor: darkColor }}
+      />
+      <div
+        className="absolute -bottom-56 -left-32 w-[520px] h-[520px] rounded-full blur-[150px] transition-colors duration-700 opacity-[0.24] dark:hidden"
         style={{ backgroundColor: color }}
+      />
+      <div
+        className="hidden dark:block absolute -bottom-56 -left-32 w-[520px] h-[520px] rounded-full blur-[150px] transition-colors duration-700 opacity-[0.30]"
+        style={{ backgroundColor: darkColor }}
       />
 
-      {/* Ultra-subtle watermark motifs strictly at outer edges */}
-      <div className="absolute inset-0 opacity-[0.032] dark:opacity-[0.055] transition-opacity duration-500">
-        <div className="absolute -top-10 -right-10 rotate-12 text-slate-900 dark:text-white">
+      {/* Cultural watermark motifs at outer edges (+20% opacity) */}
+      <div className="absolute inset-0 opacity-[0.23] dark:hidden transition-opacity duration-500">
+        <div className="absolute -top-10 -right-10 rotate-12" style={{ color }}>
           <CulturalMotifIcon themeId={themeId} size={220} color="currentColor" />
         </div>
-        <div className="absolute -bottom-12 left-12 -rotate-12 text-slate-900 dark:text-white">
+        <div className="absolute -bottom-12 left-12 -rotate-12" style={{ color }}>
+          <CulturalMotifIcon themeId={themeId} size={200} color="currentColor" />
+        </div>
+      </div>
+      <div className="hidden dark:block absolute inset-0 opacity-[0.25] transition-opacity duration-500">
+        <div className="absolute -top-10 -right-10 rotate-12" style={{ color: darkColor }}>
+          <CulturalMotifIcon themeId={themeId} size={220} color="currentColor" />
+        </div>
+        <div className="absolute -bottom-12 left-12 -rotate-12" style={{ color: darkColor }}>
           <CulturalMotifIcon themeId={themeId} size={200} color="currentColor" />
         </div>
       </div>
