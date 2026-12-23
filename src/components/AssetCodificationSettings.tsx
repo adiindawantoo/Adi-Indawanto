@@ -427,7 +427,7 @@ export default function AssetCodificationSettings({
                 <span className="text-[10px] font-mono font-bold bg-amber-200/60 px-1.5 py-0.5 rounded">3 Char</span>
               </div>
               <div className="text-xs font-black text-slate-900">Kepemilikan</div>
-              <p className="text-[10px] text-slate-600 mt-1">BMN, TWC, BHV, KEM, PRV, MTR</p>
+              <p className="text-[10px] text-slate-600 mt-1">BMN, TWC, BHV, KEM, PRV, MTR, LVA</p>
             </div>
 
             <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3 shadow-xs">

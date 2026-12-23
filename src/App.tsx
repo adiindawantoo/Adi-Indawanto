@@ -1107,13 +1107,8 @@ export default function App() {
       <div className="flex flex-col items-center justify-center min-h-screen w-full bg-[#F4F4F2] dark:bg-[#0C0C0D] text-neutral-900 dark:text-neutral-100 font-sans relative overflow-hidden" id="loading-screen">
         <BatikBackground themeId={currentTheme.id} />
         <div className="relative flex flex-col items-center z-10 text-center px-8 py-10 studio-card max-w-sm w-full mx-4">
-          <div className="relative w-14 h-14 mb-5 flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full border-2 border-black/10 dark:border-white/15"></div>
-            <div
-              className="absolute inset-0 rounded-full border-2 border-transparent animate-spin"
-              style={{ borderTopColor: currentTheme.primaryColor }}
-            ></div>
-            <TmiiLogo height="1.8rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
+          <div className="mb-5 flex items-center justify-center">
+            <TmiiLogo height="2.6rem" color={isDarkMode ? '#F5F5F3' : currentTheme.primaryColor} />
           </div>
           <h2 className="text-lg font-bold tracking-tight font-display">
             TMII Asset Management
@@ -1121,6 +1116,15 @@ export default function App() {
           <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
             Menyiapkan ruang kerja &amp; data kawasan...
           </p>
+          <div className="mt-6 flex items-center justify-center">
+            <div className="relative w-6 h-6">
+              <div className="absolute inset-0 rounded-full border-2 border-black/10 dark:border-white/15" />
+              <div
+                className="absolute inset-0 rounded-full border-2 border-transparent animate-spin"
+                style={{ borderTopColor: isDarkMode ? '#F5F5F3' : currentTheme.primaryColor }}
+              />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -1131,18 +1135,15 @@ export default function App() {
     return (
       <div className="w-full min-h-screen bg-[#F4F4F2] dark:bg-[#0C0C0D] flex flex-col lg:flex-row text-neutral-900 dark:text-neutral-100 font-sans relative overflow-hidden" id="auth-screen">
         {/* Left Obsidian Showcase Panel */}
-        <div className="hidden lg:flex flex-col justify-between w-[48%] min-h-screen relative overflow-hidden bg-[#101012] p-12 xl:p-16 text-white shrink-0" id="auth-cultural-banner">
+        <div className="hidden lg:flex flex-col justify-between w-[48%] min-h-screen relative z-20 overflow-hidden bg-[#101012] p-12 xl:p-16 text-white shrink-0" id="auth-cultural-banner">
           <div
             className="absolute -bottom-40 -left-32 w-[520px] h-[520px] rounded-full blur-[160px] opacity-35 pointer-events-none transition-colors duration-700"
             style={{ backgroundColor: currentTheme.primaryColor }}
           />
-          <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.08]">
-            <div className="absolute -top-10 -left-10 rotate-12"><BatikSongket size={260} color="#F3E5AB" /></div>
-            <div className="absolute top-1/4 -right-12 -rotate-12"><BatikKawung size={260} color="#F3E5AB" /></div>
-            <div className="absolute top-1/2 left-10 rotate-12"><BatikDayak size={220} color="#F3E5AB" /></div>
-            <div className="absolute bottom-14 left-12 rotate-45"><BatikToraja size={220} color="#F3E5AB" /></div>
-            <div className="absolute -bottom-10 -right-10 -rotate-6"><BatikAsmat size={240} color="#F3E5AB" /></div>
-          </div>
+          <div
+            className="absolute -top-40 -right-32 w-[420px] h-[420px] rounded-full blur-[160px] opacity-20 pointer-events-none transition-colors duration-700"
+            style={{ backgroundColor: currentTheme.primaryColor }}
+          />
 
           <div className="z-10 flex items-center justify-between">
             <div className="flex items-center">

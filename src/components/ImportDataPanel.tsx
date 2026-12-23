@@ -218,7 +218,7 @@ export default function ImportDataPanel({ type, onImport, onClose }: ImportDataP
         { 'Nama Kolom': 'Nama Barang', 'Status': 'Wajib', 'Contoh': 'Server Rack Data Center Dell', 'Keterangan': 'Nama jelas barang / aset' },
         { 'Nama Kolom': 'Aset / LVA', 'Status': 'Opsional', 'Contoh': 'Aset atau LVA', 'Keterangan': 'Klasifikasi: Aset (Fixed Asset) atau LVA (Low Value Asset). Default: Aset' },
         { 'Nama Kolom': 'Merk & Tipe', 'Status': 'Opsional', 'Contoh': 'Dell EMC PowerEdge R740', 'Keterangan': 'Merek dan tipe / spesifikasi pabrikan' },
-        { 'Nama Kolom': 'Kepemilikan', 'Status': 'Opsional', 'Contoh': 'Barang Milik Negara / PT Taman Wisata Candi / PT Bhumi Visatanda Indonesia / Kementrian / Pemerintah Provinsi / Mitra / Vendor', 'Keterangan': 'Entitas pemilik aset sesuai Kode 1 TMII' },
+        { 'Nama Kolom': 'Kepemilikan', 'Status': 'Opsional', 'Contoh': 'Barang Milik Negara / PT Taman Wisata Candi / PT Bhumi Visatanda Indonesia / Kementrian / Pemerintah Provinsi / Mitra / Vendor / Low Value Assets', 'Keterangan': 'Entitas pemilik aset sesuai Kode 1 TMII (termasuk LVA)' },
         { 'Nama Kolom': 'Area', 'Status': 'Opsional', 'Contoh': 'Wilayah Barat / Wilayah Pusat / Wilayah Selatan / Wilayah Timur / Wilayah Utara', 'Keterangan': 'Zona kawasan TMII (Kode 2)' },
         { 'Nama Kolom': 'Lokasi', 'Status': 'Opsional', 'Contoh': 'Office Lantai 1 / Museum Indonesia / Pintu 1', 'Keterangan': 'Nama lokasi penempatan fisik aset (Kode 3)' },
         { 'Nama Kolom': 'Detail Ruangan', 'Status': 'Opsional', 'Contoh': 'Ruang Server / Lobby Utama', 'Keterangan': 'Titik ruangan spesifik di dalam lokasi (tampil di label QR jika diisi)' },

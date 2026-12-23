@@ -194,7 +194,7 @@ export async function generateAssetCodificationPdf(options: CodificationPdfOptio
       'Kode 1',
       'Kepemilikan Aset',
       '3 Karakter (Teks)',
-      'BMN, TWC, BHV, KEM, PRV, MTR',
+      'BMN, TWC, BHV, KEM, PRV, MTR, LVA',
       'Menunjukkan entitas hukum atau pemilik sah hak kepemilikan aset di kawasan TMII.'
     ],
     [

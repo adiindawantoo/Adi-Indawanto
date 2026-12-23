@@ -22,7 +22,8 @@ export const ASSET_OWNERSHIP_RULES: OwnershipRule[] = [
   { code: 'BHV', name: 'PT Bhumi Visatanda Indonesia', description: 'Aset kepemilikan PT Bhumi Visatanda Indonesia (Pengelola Operasional TMII)' },
   { code: 'KEM', name: 'Kementrian', description: 'Aset milik Kementerian / Lembaga mitra di kawasan TMII' },
   { code: 'PRV', name: 'Pemerintah Provinsi', description: 'Aset milik Pemerintah Daerah / Anjungan Daerah Provinsi' },
-  { code: 'MTR', name: 'Mitra / Vendor', description: 'Aset milik Mitra / Vendor di kawasan TMII' }
+  { code: 'MTR', name: 'Mitra / Vendor', description: 'Aset milik Mitra / Vendor di kawasan TMII' },
+  { code: 'LVA', name: 'Low Value Assets', description: 'Pembelian aset di bawah threshold yang dilakukan oleh PT Bhumi Visatanda Indonesia atau PT TWC, namun secara fungsi masuk ke dalam aset' }
 ];
 
 // ============================================================================
@@ -327,6 +328,7 @@ export function resolveOwnershipCode(input: string): string {
   if (foundByCode) return foundByCode.code;
 
   const lower = input.toLowerCase();
+  if (lower.includes('lva') || lower.includes('low value')) return 'LVA';
   if (lower.includes('bmn') || lower.includes('barang milik negara') || lower.includes('negara')) return 'BMN';
   if (lower.includes('twc') || lower.includes('taman wisata candi')) return 'TWC';
   if (lower.includes('bhv') || lower.includes('bhumi visatanda')) return 'BHV';
@@ -608,7 +610,7 @@ export function resolveYearCode(yearOrDate: string | number | undefined): { code
 // ============================================================================
 
 export interface AutoGenerateParams {
-  ownership?: string; // Kode 1 (BMN, TWC, BHV, KEM, PRV, MTR)
+  ownership?: string; // Kode 1 (BMN, TWC, BHV, KEM, PRV, MTR, LVA)
   areaOrRegion?: string; // Kode 2 (Wilayah Barat..Utara / '1'..'5')
   locationNameOrCategory?: string; // Kode 3 (Nama lokasi atau gabungan '1.03')
   category?: string; // Kode 4 (Tanah, Bangunan, Infrastruktur, dll)

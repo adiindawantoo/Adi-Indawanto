@@ -385,7 +385,7 @@ export default function FixedAssets({
     setIsAutoGenerateCode(false);
     setShowCodeRulesBreakdown(false);
     // Check if ownership is standard or custom
-    const standardOwnerships = ['Barang Milik Negara', 'PT Taman Wisata Candi', 'PT Bhumi Visatanda Indonesia', 'Kementrian', 'Pemerintah Provinsi', 'Mitra / Vendor'];
+    const standardOwnerships = ASSET_OWNERSHIP_RULES.map(o => o.name);
     setIsCustomOwnership(!standardOwnerships.includes(asset.ownership || ''));
     setFormCode(asset.code);
     setFormName(asset.name);
@@ -1413,7 +1413,16 @@ export default function FixedAssets({
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Klasifikasi Aset / LVA *</label>
                   <select 
                     value={formClassification}
-                    onChange={e => setFormClassification(e.target.value)}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setFormClassification(val);
+                      if (val === 'LVA') {
+                        setIsCustomOwnership(false);
+                        setFormOwnership('Low Value Assets');
+                      } else if (val === 'Aset' && formOwnership === 'Low Value Assets') {
+                        setFormOwnership('Barang Milik Negara');
+                      }
+                    }}
                     className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-100 font-semibold text-gray-800"
                   >
                     <option value="Aset">Aset (Fixed Asset)</option>
@@ -1455,6 +1464,11 @@ export default function FixedAssets({
                           setFormOwnership('');
                         } else {
                           setFormOwnership(val);
+                          if (val === 'Low Value Assets') {
+                            setFormClassification('LVA');
+                          } else if (formClassification === 'LVA' && val !== 'Low Value Assets') {
+                            setFormClassification('Aset');
+                          }
                         }
                       }}
                       className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm font-semibold text-slate-900 border border-slate-200 cursor-pointer"
