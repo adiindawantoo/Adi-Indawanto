@@ -2,17 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowRight,
-  ArrowUpRight,
   AlertTriangle,
   CheckCircle2,
-  Download,
   TrendingUp,
-  TrendingDown,
-  MapPin,
-  QrCode,
-  FileText,
+  BarChart3,
+  RotateCcw,
+  SlidersHorizontal,
+  ChevronDown,
+  FileWarning,
+  Clock,
   Layers,
-  BarChart3
+  ShieldCheck,
+  QrCode,
+  ArrowUpRight
 } from 'lucide-react';
 import {
   UserTask,
@@ -24,14 +26,34 @@ import {
   AppTheme
 } from '../types';
 import { CulturalMotifIcon } from './BatikBackground';
+import {
+  PER51_PORTFOLIO_STATUSES,
+  PER51_ASSET_CLASSES,
+  PER51_OWNERSHIP_GROUPS,
+  PER51_TAGGING_OPTIONS,
+  PER51_DISPOSAL_STAGES,
+  Per51PortfolioCode,
+  Per51AssetClass,
+  Per51OwnershipGroup,
+  Per51TaggingFilter,
+  getAssetPortfolioStatus,
+  getAssetClassPer51,
+  getOwnershipGroup,
+  isZombieAsset,
+  isAssetTagged,
+  getAssetDisposalStage,
+  isIdleOver12Months,
+  getAssetBookValue,
+  formatCompactRupiah
+} from '../lib/per51';
 
 interface DashboardProps {
   tasks: UserTask[];
   fixedAssets: FixedAsset[];
-  animals: AnimalAsset[];
-  cctvs: CctvAsset[];
-  meps: MepAsset[];
-  museumCollections: MuseumCollection[];
+  animals?: AnimalAsset[];
+  cctvs?: CctvAsset[];
+  meps?: MepAsset[];
+  museumCollections?: MuseumCollection[];
   setActiveTab: (tab: string) => void;
   theme: AppTheme;
 }
@@ -66,7 +88,7 @@ function CircularProgressRing({ value, color }: { value: number; color: string }
           strokeDasharray={circ}
           initial={{ strokeDashoffset: circ }}
           animate={{ strokeDashoffset: offset }}
-          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
         />
       </svg>
       <span className="absolute text-[10px] font-mono font-semibold text-neutral-900 dark:text-neutral-100 tabular-nums">
@@ -76,171 +98,134 @@ function CircularProgressRing({ value, color }: { value: number; color: string }
   );
 }
 
-function RadialGauge({ score, accentColor }: { score: number; accentColor: string }) {
-  const clamped = Math.max(0, Math.min(100, score));
-  const cx = 150;
-  const cy = 148;
-  const r = 104;
-  const startAngle = 180;
-  const endAngle = 360;
-  const totalTicks = 28;
+function PortfolioDonutChart({
+  segments,
+  totalUnits,
+  activeCode,
+  onSelect
+}: {
+  segments: { code: Per51PortfolioCode; shortLabel: string; count: number; pct: number; color: string; bookValue: number }[];
+  totalUnits: number;
+  activeCode: 'Semua' | Per51PortfolioCode;
+  onSelect: (code: Per51PortfolioCode) => void;
+}) {
+  const size = 180;
+  const stroke = 24;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
 
-  const arcPath = (radius: number) => {
-    const startX = cx - radius;
-    const endX = cx + radius;
-    return `M ${startX} ${cy} A ${radius} ${radius} 0 0 1 ${endX} ${cy}`;
-  };
+  let cumulative = 0;
+  const arcs = segments.map(seg => {
+    const fraction = totalUnits > 0 ? seg.count / totalUnits : 0;
+    const len = fraction * circ;
+    const dashOffset = -cumulative;
+    cumulative += len;
+    return { ...seg, len, dashOffset };
+  });
 
-  const arcLength = Math.PI * r;
-  const dashOffset = arcLength * (1 - clamped / 100);
+  const activeSeg = activeCode !== 'Semua' ? segments.find(s => s.code === activeCode) : null;
 
   return (
-    <div className="relative w-full max-w-[320px] mx-auto pt-2">
-      <svg viewBox="0 0 300 170" className="w-full h-auto overflow-visible">
-        <defs>
-          <linearGradient id="tmiiGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={accentColor} stopOpacity="0.65" />
-            <stop offset="60%" stopColor="#34D399" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#F5F5F3" stopOpacity="1" />
-          </linearGradient>
-        </defs>
-
-        {/* Outer tick marks */}
-        {Array.from({ length: totalTicks + 1 }).map((_, idx) => {
-          const deg = startAngle + (idx / totalTicks) * (endAngle - startAngle);
-          const rad = (deg * Math.PI) / 180;
-          const inner = r + 11;
-          const outer = idx % 7 === 0 ? r + 21 : r + 16;
-          const x1 = cx + inner * Math.cos(rad);
-          const y1 = cy + inner * Math.sin(rad);
-          const x2 = cx + outer * Math.cos(rad);
-          const y2 = cy + outer * Math.sin(rad);
-          const active = (idx / totalTicks) * 100 <= clamped;
-          return (
-            <line
-              key={idx}
-              x1={x1}
-              y1={y1}
-              x2={x2}
-              y2={y2}
-              stroke={active ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.16)'}
-              strokeWidth={idx % 7 === 0 ? 2 : 1.2}
-              strokeLinecap="round"
-            />
-          );
-        })}
-
-        {/* Track */}
-        <path
-          d={arcPath(r)}
+    <div className="relative w-[178px] h-[178px] mx-auto shrink-0 flex items-center justify-center">
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full -rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
           fill="none"
-          stroke="rgba(255,255,255,0.11)"
-          strokeWidth="12"
-          strokeLinecap="round"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          className="text-white/[0.08]"
         />
-
-        {/* Animated active arc */}
-        <motion.path
-          d={arcPath(r)}
-          fill="none"
-          stroke="url(#tmiiGaugeGrad)"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray={arcLength}
-          initial={{ strokeDashoffset: arcLength }}
-          animate={{ strokeDashoffset: dashOffset }}
-          transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
-        />
-
-        {/* Indicator knob */}
-        {(() => {
-          const deg = 180 + (clamped / 100) * 180;
-          const rad = (deg * Math.PI) / 180;
-          const kx = cx + r * Math.cos(rad);
-          const ky = cy + r * Math.sin(rad);
-          return (
-            <motion.circle
-              cx={kx}
-              cy={ky}
-              r={5.5}
-              fill="#FFFFFF"
-              stroke="#111113"
-              strokeWidth="2.5"
-              initial={{ opacity: 0, scale: 0.4 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.55, duration: 0.25 }}
-            />
-          );
-        })()}
+        {totalUnits > 0 &&
+          arcs.map(arc => {
+            if (arc.count === 0) return null;
+            const isDimmed = activeCode !== 'Semua' && activeCode !== arc.code;
+            return (
+              <motion.circle
+                key={arc.code}
+                cx={size / 2}
+                cy={size / 2}
+                r={r}
+                fill="none"
+                stroke={arc.color}
+                strokeWidth={activeCode === arc.code ? stroke + 4 : stroke}
+                strokeDasharray={`${Math.max(2, arc.len - 2)} ${circ}`}
+                strokeDashoffset={arc.dashOffset}
+                strokeLinecap="butt"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: isDimmed ? 0.3 : 1 }}
+                transition={{ duration: 0.45 }}
+                onClick={() => onSelect(arc.code)}
+                className="cursor-pointer transition-all"
+              />
+            );
+          })}
       </svg>
-
-      {/* Center Readout */}
-      <div className="absolute inset-x-0 bottom-3 flex flex-col items-center pointer-events-none">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[48px] leading-none font-display font-bold tracking-tight text-white tabular-nums">
-            {clamped}
-          </span>
-          <span className="text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-400/15 px-2 py-0.5 rounded-full">
-            / 100
-          </span>
-        </div>
-        <span className="text-xs text-white/55 mt-1.5 font-medium">
-          indeks kesiapan kawasan
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+        <span className="text-[10px] uppercase tracking-wider font-semibold text-white/50">
+          {activeSeg ? activeSeg.shortLabel : 'Total'}
+        </span>
+        <span className="text-2xl font-display font-bold text-white tabular-nums leading-tight mt-0.5">
+          {(activeSeg ? activeSeg.count : totalUnits).toLocaleString('id-ID')}
+        </span>
+        <span className="text-[10px] font-mono text-white/55 tabular-nums">
+          {activeSeg ? `${activeSeg.pct}% portofolio` : 'unit aset'}
         </span>
       </div>
     </div>
   );
 }
 
-function Sparkline({
-  data,
-  stroke,
-  darkCard = false
+function SlicerPill({
+  label,
+  value,
+  onChange,
+  options,
+  active
 }: {
-  data: number[];
-  stroke: string;
-  darkCard?: boolean;
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+  options: { value: string; label: string }[];
+  active: boolean;
 }) {
-  const width = 140;
-  const height = 38;
-  const pad = 4;
-  const safe = data.length >= 2 ? data : [0, 0];
-  const min = Math.min(...safe);
-  const max = Math.max(...safe);
-  const range = max - min || 1;
-
-  const pts = safe.map((v, i) => {
-    const x = pad + (i / (safe.length - 1)) * (width - pad * 2);
-    const y = height - pad - ((v - min) / range) * (height - pad * 2);
-    return { x, y };
-  });
-
-  const path = pts.reduce((acc, p, i) => {
-    if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-    const prev = pts[i - 1];
-    const midX = ((prev.x + p.x) / 2).toFixed(1);
-    return `${acc} C ${midX} ${prev.y.toFixed(1)}, ${midX} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-  }, '');
-
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-9 overflow-visible">
-      <motion.path
-        d={path}
-        fill="none"
-        stroke={darkCard ? '#FFFFFF' : stroke}
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        initial={{ pathLength: 0, opacity: 0.25 }}
-        animate={{ pathLength: 1, opacity: 0.92 }}
-        transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+    <div
+      className={`relative inline-flex items-center rounded-full border transition-colors ${
+        active
+          ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-950 dark:border-white'
+          : 'bg-white text-neutral-700 border-black/[0.08] hover:border-black/[0.18] dark:bg-[#17171A] dark:text-neutral-200 dark:border-white/[0.1]'
+      }`}
+    >
+      <label className="sr-only">{label}</label>
+      <select
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        aria-label={label}
+        className={`appearance-none bg-transparent pl-3.5 pr-8 py-2 text-[11.5px] font-semibold rounded-full focus:outline-none cursor-pointer max-w-[235px] truncate ${
+          active
+            ? 'text-white dark:text-neutral-950'
+            : 'text-neutral-800 dark:text-neutral-100'
+        }`}
+      >
+        {options.map(opt => (
+          <option
+            key={opt.value}
+            value={opt.value}
+            className="text-neutral-900 bg-white dark:bg-[#17171A] dark:text-neutral-100"
+          >
+            {opt.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        size={13}
+        className={`absolute right-3 pointer-events-none ${
+          active ? 'text-white/80 dark:text-neutral-700' : 'text-neutral-400'
+        }`}
       />
-      <circle
-        cx={pts[pts.length - 1].x}
-        cy={pts[pts.length - 1].y}
-        r="2.6"
-        fill={darkCard ? '#FFFFFF' : stroke}
-      />
-    </svg>
+    </div>
   );
 }
 
@@ -249,186 +234,196 @@ function Sparkline({
 export default function Dashboard({
   tasks,
   fixedAssets,
-  animals,
-  cctvs,
-  meps,
-  museumCollections,
   setActiveTab,
   theme
 }: DashboardProps) {
   const [dashboardView, setDashboardView] = useState<'overview' | 'analytics'>('overview');
-  const [barMode, setBarMode] = useState<'total' | 'good'>('total');
-  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
-  const [conditionFilter, setConditionFilter] = useState<'Semua' | 'Baik' | 'Rusak Ringan' | 'Rusak Berat'>('Semua');
-  const [showCompare, setShowCompare] = useState(true);
+
+  // 4 Interactive PER-51 Cross-Filtering Slicers
+  const [slicerPortfolio, setSlicerPortfolio] = useState<'Semua' | Per51PortfolioCode>('Semua');
+  const [slicerClass, setSlicerClass] = useState<'Semua' | Per51AssetClass>('Semua');
+  const [slicerOwnership, setSlicerOwnership] = useState<'Semua' | Per51OwnershipGroup>('Semua');
+  const [slicerTagging, setSlicerTagging] = useState<'Semua' | Per51TaggingFilter>('Semua');
+
+  // Analytics toggle & hover
+  const [analyticsMetric, setAnalyticsMetric] = useState<'count' | 'bookValue'>('count');
   const [hoveredPointIdx, setHoveredPointIdx] = useState<number | null>(null);
 
-  // Core counts
+  const currentYearMonth = new Date().toISOString().slice(0, 7);
+
+  const hasActiveSlicer =
+    slicerPortfolio !== 'Semua' ||
+    slicerClass !== 'Semua' ||
+    slicerOwnership !== 'Semua' ||
+    slicerTagging !== 'Semua';
+
+  const resetAllSlicers = () => {
+    setSlicerPortfolio('Semua');
+    setSlicerClass('Semua');
+    setSlicerOwnership('Semua');
+    setSlicerTagging('Semua');
+  };
+
+  // Enrich every Fixed Asset once with deterministic PER-51 metadata & NBV
+  const enrichedAssets = useMemo(() => {
+    const now = new Date();
+    return fixedAssets.map(asset => {
+      const portfolio = getAssetPortfolioStatus(asset);
+      const assetClass = getAssetClassPer51(asset);
+      const ownershipGroup = getOwnershipGroup(asset);
+      const tagged = isAssetTagged(asset);
+      const zombie = isZombieAsset(asset);
+      const disposalStage = getAssetDisposalStage(asset);
+      const idleOver12m = isIdleOver12Months(asset, now);
+      const bookValue = getAssetBookValue(asset, currentYearMonth);
+      return {
+        raw: asset,
+        portfolio,
+        assetClass,
+        ownershipGroup,
+        tagged,
+        zombie,
+        disposalStage,
+        idleOver12m,
+        bookValue
+      };
+    });
+  }, [fixedAssets, currentYearMonth]);
+
+  // Apply 4 cross-filter slicers
+  const filteredAssets = useMemo(() => {
+    return enrichedAssets.filter(item => {
+      if (slicerPortfolio !== 'Semua' && item.portfolio !== slicerPortfolio) return false;
+      if (slicerClass !== 'Semua' && item.assetClass !== slicerClass) return false;
+      if (slicerOwnership !== 'Semua' && item.ownershipGroup !== slicerOwnership) return false;
+      if (slicerTagging === 'Sudah Ter-tag' && !item.tagged) return false;
+      if (slicerTagging === 'Belum Ter-tag' && item.tagged) return false;
+      if (slicerTagging === 'Zombie Asset (Rp0/Rp1)' && !item.zombie) return false;
+      return true;
+    });
+  }, [enrichedAssets, slicerPortfolio, slicerClass, slicerOwnership, slicerTagging]);
+
+  // KPI #1: Total Aset Tetap
+  const totalFilteredCount = filteredAssets.length;
+  const totalBookValue = useMemo(
+    () => filteredAssets.reduce((sum, a) => sum + a.bookValue, 0),
+    [filteredAssets]
+  );
+  const totalAcquisitionCost = useMemo(
+    () => filteredAssets.reduce((sum, a) => sum + (Number(a.raw.acquisitionCost) || 0), 0),
+    [filteredAssets]
+  );
+  const goodConditionCount = useMemo(
+    () => filteredAssets.filter(a => a.raw.condition === 'Baik' && a.raw.status !== 'Dihapuskan').length,
+    [filteredAssets]
+  );
+  const goodConditionPct = totalFilteredCount
+    ? Math.round((goodConditionCount / totalFilteredCount) * 100)
+    : 0;
+
+  // KPI #2: Rasio Tagging & Registrasi
+  const taggedCount = useMemo(() => filteredAssets.filter(a => a.tagged).length, [filteredAssets]);
+  const untaggedCount = totalFilteredCount - taggedCount;
+  const zombieCount = useMemo(() => filteredAssets.filter(a => a.zombie).length, [filteredAssets]);
+  const taggedPct = totalFilteredCount ? Math.round((taggedCount / totalFilteredCount) * 100) : 0;
+
+  // KPI #3: Aset Evaluasi / Idle (Status D)
+  const statusDAssets = useMemo(() => filteredAssets.filter(a => a.portfolio === 'D'), [filteredAssets]);
+  const idleOver12mCount = useMemo(() => statusDAssets.filter(a => a.idleOver12m).length, [statusDAssets]);
+
+  // KPI #4: Task Management (only Fixed Asset + Umum tasks? Prompt asks general Task Management stats: "X selesai dari Y tugas (Z%)")
+  const totalTasks = tasks.length;
   const completedTasks = tasks.filter(t => t.status === 'Selesai').length;
-  const activeTasks = tasks.length - completedTasks;
-  const taskProgress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
+  const activeTasks = totalTasks - completedTasks;
+  const taskProgressPct = totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  const overdueTasks = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return tasks.filter(t => {
+      if (t.status === 'Selesai' || !t.dueDate) return false;
+      const due = new Date(t.dueDate);
+      return !Number.isNaN(due.getTime()) && due < today;
+    });
+  }, [tasks]);
 
-  const goodConditionAssets = fixedAssets.filter(a => a.condition === 'Baik').length;
-  const minorDamageAssets = fixedAssets.filter(a => a.condition === 'Rusak Ringan').length;
-  const majorDamageAssets = fixedAssets.filter(a => a.condition === 'Rusak Berat').length;
-  const demolishedAssets = fixedAssets.filter(a => a.condition === 'Demolished').length;
-  const assetProgress = fixedAssets.length ? Math.round((goodConditionAssets / fixedAssets.length) * 100) : 0;
+  // Portfolio Matrix (Status A / B / C / D)
+  const portfolioMatrix = useMemo(() => {
+    return PER51_PORTFOLIO_STATUSES.map(meta => {
+      const items = filteredAssets.filter(a => a.portfolio === meta.code);
+      const count = items.length;
+      const bookValue = items.reduce((s, a) => s + a.bookValue, 0);
+      const pct = totalFilteredCount ? Math.round((count / totalFilteredCount) * 100) : 0;
+      return {
+        ...meta,
+        count,
+        bookValue,
+        pct
+      };
+    });
+  }, [filteredAssets, totalFilteredCount]);
 
-  const healthyAnimals = animals.filter(a => a.healthStatus === 'Sehat').length;
-  const animalProgress = animals.length ? Math.round((healthyAnimals / animals.length) * 100) : 0;
+  // Pipeline Status Disposal & Penghapusbukuan (includes Demolished & Non-Aktif & Dihapuskan)
+  const disposalPipeline = useMemo(() => {
+    return PER51_DISPOSAL_STAGES.map(stage => {
+      const items = filteredAssets.filter(a => a.disposalStage === stage);
+      return {
+        stage,
+        count: items.length,
+        bookValue: items.reduce((s, a) => s + a.bookValue, 0)
+      };
+    });
+  }, [filteredAssets]);
 
-  const activeCctvs = cctvs.filter(c => c.status === 'Aktif').length;
-  const cctvProgress = cctvs.length ? Math.round((activeCctvs / cctvs.length) * 100) : 0;
-
-  const normalMeps = meps.filter(m => m.status === 'Normal').length;
-  const mepProgress = meps.length ? Math.round((normalMeps / meps.length) * 100) : 0;
-
-  const intactMuseum = museumCollections.filter(m => m.condition === 'Utuh').length;
-  const museumProgress = museumCollections.length ? Math.round((intactMuseum / museumCollections.length) * 100) : 0;
-
-  const totalAllAssets =
-    fixedAssets.length + animals.length + cctvs.length + meps.length + museumCollections.length;
-
-  const totalGoodUnits =
-    goodConditionAssets + healthyAnimals + activeCctvs + normalMeps + intactMuseum;
-  const totalNeedsAttentionUnits = Math.max(0, totalAllAssets - totalGoodUnits);
-  const overallGoodPct = totalAllAssets ? Math.round((totalGoodUnits / totalAllAssets) * 100) : 0;
-
-  const readinessScore = useMemo(() => {
-    const metrics: number[] = [];
-    if (fixedAssets.length > 0) metrics.push(assetProgress);
-    if (animals.length > 0) metrics.push(animalProgress);
-    if (cctvs.length > 0) metrics.push(cctvProgress);
-    if (meps.length > 0) metrics.push(mepProgress);
-    if (museumCollections.length > 0) metrics.push(museumProgress);
-    if (metrics.length === 0) return 0;
-    return Math.round(metrics.reduce((a, b) => a + b, 0) / metrics.length);
-  }, [
-    fixedAssets.length,
-    animals.length,
-    cctvs.length,
-    meps.length,
-    museumCollections.length,
-    assetProgress,
-    animalProgress,
-    cctvProgress,
-    mepProgress,
-    museumProgress
-  ]);
-
-  // Combined Satwa + CCTV ring metric
-  const bioSecTotal = animals.length + cctvs.length;
-  const bioSecGood = healthyAnimals + activeCctvs;
-  const bioSecPct = bioSecTotal ? Math.round((bioSecGood / bioSecTotal) * 100) : 0;
-
-  // Combined MEP + Museum metric
-  const techCultureTotal = meps.length + museumCollections.length;
-  const techCultureGood = normalMeps + intactMuseum;
-  const techCulturePct = techCultureTotal ? Math.round((techCultureGood / techCultureTotal) * 100) : 0;
-
-  // Urgent issues
-  const urgentTasks = tasks.filter(t => t.priority === 'Urgent' && t.status !== 'Selesai');
-  const sickAnimals = animals.filter(a => a.healthStatus === 'Sakit' || a.healthStatus === 'Dalam Perawatan');
-  const brokenCctvs = cctvs.filter(c => c.status === 'Rusak' || c.status === 'Mati');
-  const problemMeps = meps.filter(m => m.status === 'Bermasalah' || m.status === 'Mati Total');
-  const totalUrgentCount = urgentTasks.length + sickAnimals.length + brokenCctvs.length + problemMeps.length;
-
-  const recentTasks = tasks.filter(t => t.status !== 'Selesai').slice(0, 5);
-
-  // Interactive bar chart series (matching reference video vertical bars)
-  const barSeries = useMemo(
-    () => [
-      { label: 'Aset Tetap', short: 'Aset', total: fixedAssets.length, good: goodConditionAssets, tab: 'fixed-assets' },
-      { label: 'Satwa', short: 'Satwa', total: animals.length, good: healthyAnimals, tab: 'animals' },
-      { label: 'CCTV', short: 'CCTV', total: cctvs.length, good: activeCctvs, tab: 'cctv' },
-      { label: 'Utilitas MEP', short: 'MEP', total: meps.length, good: normalMeps, tab: 'mep' },
-      { label: 'Museum', short: 'Museum', total: museumCollections.length, good: intactMuseum, tab: 'museum' },
-      { label: 'Tugas', short: 'Tugas', total: tasks.length, good: completedTasks, tab: 'tasks' }
-    ],
-    [
-      fixedAssets.length,
-      goodConditionAssets,
-      animals.length,
-      healthyAnimals,
-      cctvs.length,
-      activeCctvs,
-      meps.length,
-      normalMeps,
-      museumCollections.length,
-      intactMuseum,
-      tasks.length,
-      completedTasks
-    ]
+  const pendingDisposalCount = useMemo(
+    () =>
+      disposalPipeline
+        .filter(d => d.stage !== 'Sudah Hapus Buku (Arsip)')
+        .reduce((s, d) => s + d.count, 0),
+    [disposalPipeline]
   );
 
-  const maxBarVal = Math.max(1, ...barSeries.map(d => (barMode === 'total' ? d.total : d.good)));
+  // Analytics: 8 PER-51 Asset Class breakdown
+  const classBreakdown = useMemo(() => {
+    return PER51_ASSET_CLASSES.map(cls => {
+      const items = filteredAssets.filter(a => a.assetClass === cls);
+      return {
+        assetClass: cls,
+        count: items.length,
+        bookValue: items.reduce((s, a) => s + a.bookValue, 0),
+        acquisitionCost: items.reduce((s, a) => s + (Number(a.raw.acquisitionCost) || 0), 0),
+        goodCount: items.filter(a => a.raw.condition === 'Baik').length
+      };
+    }).sort((a, b) => (analyticsMetric === 'count' ? b.count - a.count : b.bookValue - a.bookValue));
+  }, [filteredAssets, analyticsMetric]);
 
-  // Analytics filtered assets
-  const filteredFixedAssets = useMemo(() => {
-    if (conditionFilter === 'Semua') return fixedAssets;
-    return fixedAssets.filter(a => a.condition === conditionFilter);
-  }, [fixedAssets, conditionFilter]);
+  const maxClassValue = Math.max(
+    1,
+    ...classBreakdown.map(c => (analyticsMetric === 'count' ? c.count : c.bookValue))
+  );
 
-  // Build real acquisition timeline (last 8 years or months from actual fixedAssets)
+  // Analytics: Acquisition Year Timeline
   const timelineData = useMemo(() => {
-    const yearCounts: Record<string, number> = {};
-    filteredFixedAssets.forEach(asset => {
-      const dateStr = asset.acquisitionDate || '';
-      const match = dateStr.match(/(20\d{2}|19\d{2})/);
-      const yr = match ? match[1] : 'Lain';
-      yearCounts[yr] = (yearCounts[yr] || 0) + 1;
+    const byYear: Record<string, { count: number; bookValue: number }> = {};
+    filteredAssets.forEach(item => {
+      const match = (item.raw.acquisitionDate || '').match(/(19\d{2}|20\d{2})/);
+      const yr = match ? match[1] : null;
+      if (!yr) return;
+      if (!byYear[yr]) byYear[yr] = { count: 0, bookValue: 0 };
+      byYear[yr].count += 1;
+      byYear[yr].bookValue += item.bookValue;
     });
 
-    const sortedYears = Object.keys(yearCounts)
-      .filter(k => k !== 'Lain')
-      .sort()
-      .slice(-8);
-
-    if (sortedYears.length >= 2) {
-      let running = 0;
-      return sortedYears.map((yr, idx) => {
-        running += yearCounts[yr];
-        const prevBaseline = idx === 0 ? Math.max(0, yearCounts[yr] - 1) : Math.max(0, running - yearCounts[yr]);
-        return {
-          label: yr,
-          current: yearCounts[yr],
-          cumulative: running,
-          baseline: Math.round((yearCounts[yr] * 0.72 + (idx % 2 === 0 ? 1 : 0)) || 0),
-          prevCumulative: prevBaseline
-        };
-      });
+    const years = Object.keys(byYear).sort().slice(-8);
+    if (years.length === 0) {
+      return [{ label: '2026', value: 0, count: 0, bookValue: 0 }];
     }
-
-    // Fallback cleanly to real module distribution counts
-    return barSeries.slice(0, 5).map(item => ({
-      label: item.short,
-      current: item.total,
-      cumulative: item.total,
-      baseline: item.good,
-      prevCumulative: item.good
+    return years.map(yr => ({
+      label: yr,
+      value: analyticsMetric === 'count' ? byYear[yr].count : byYear[yr].bookValue,
+      count: byYear[yr].count,
+      bookValue: byYear[yr].bookValue
     }));
-  }, [filteredFixedAssets, barSeries]);
-
-  // CSV Export handler for current summary
-  const handleExportSummaryCsv = () => {
-    const rows = [
-      ['Modul', 'Total', 'Kondisi Baik / Selesai', 'Persentase'],
-      ...barSeries.map(d => [
-        d.label,
-        String(d.total),
-        String(d.good),
-        `${d.total ? Math.round((d.good / d.total) * 100) : 0}%`
-      ])
-    ];
-    const csv = rows.map(r => r.map(v => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ringkasan-aset-tmii-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  }, [filteredAssets, analyticsMetric]);
 
   const monthLabel = new Date().toLocaleDateString('id-ID', {
     month: 'long',
@@ -438,45 +433,36 @@ export default function Dashboard({
   // Area chart geometry
   const chartW = 680;
   const chartH = 220;
-  const padL = 38;
-  const padR = 16;
-  const padT = 18;
+  const padL = 44;
+  const padR = 20;
+  const padT = 22;
   const padB = 34;
-
-  const lineMax = Math.max(
-    1,
-    ...timelineData.map(p => Math.max(p.current, showCompare ? p.baseline : 0))
-  );
+  const lineMax = Math.max(1, ...timelineData.map(d => d.value));
 
   const linePoints = timelineData.map((d, i) => {
     const step = timelineData.length > 1 ? (chartW - padL - padR) / (timelineData.length - 1) : 0;
-    const x = padL + i * step;
-    const y = padT + (chartH - padT - padB) * (1 - d.current / lineMax);
-    const by = padT + (chartH - padT - padB) * (1 - d.baseline / lineMax);
-    return { ...d, x, y, by };
+    const x = timelineData.length > 1 ? padL + i * step : chartW / 2;
+    const y = padT + (chartH - padT - padB) * (1 - d.value / lineMax);
+    return { ...d, x, y };
   });
 
-  const makeSmoothPath = (pts: { x: number; y: number }[]) => {
-    if (pts.length === 0) return '';
-    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
-    return pts.reduce((acc, p, i) => {
-      if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-      const prev = pts[i - 1];
-      const cx = ((prev.x + p.x) / 2).toFixed(1);
-      return `${acc} C ${cx} ${prev.y.toFixed(1)}, ${cx} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-    }, '');
-  };
+  const smoothLine = linePoints.reduce((acc, p, i) => {
+    if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+    const prev = linePoints[i - 1];
+    const cx = ((prev.x + p.x) / 2).toFixed(1);
+    return `${acc} C ${cx} ${prev.y.toFixed(1)}, ${cx} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  }, '');
 
-  const mainLinePath = makeSmoothPath(linePoints.map(p => ({ x: p.x, y: p.y })));
-  const baselinePath = makeSmoothPath(linePoints.map(p => ({ x: p.x, y: p.by })));
   const areaPath =
-    linePoints.length > 0
-      ? `${mainLinePath} L ${linePoints[linePoints.length - 1].x.toFixed(1)} ${chartH - padB} L ${linePoints[0].x.toFixed(1)} ${chartH - padB} Z`
+    linePoints.length > 1
+      ? `${smoothLine} L ${linePoints[linePoints.length - 1].x.toFixed(1)} ${chartH - padB} L ${linePoints[0].x.toFixed(1)} ${chartH - padB} Z`
       : '';
 
+  const totalPendingActions = idleOver12mCount + pendingDisposalCount + overdueTasks.length;
+
   return (
-    <div className="space-y-5 md:space-y-6 pb-8 font-sans">
-      {/* Page Title Row (matches reference video 00:00 & 00:02) */}
+    <div className="space-y-4 md:space-y-5 pb-8 font-sans">
+      {/* Page Title Row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-2.5">
           <div className="flex items-center gap-3 flex-wrap">
@@ -488,11 +474,11 @@ export default function Dashboard({
                 className="w-1.5 h-1.5 rounded-full"
                 style={{ backgroundColor: theme.primaryColor }}
               />
-              {totalAllAssets.toLocaleString('id-ID')} total aset
+              {totalFilteredCount.toLocaleString('id-ID')} aset tetap
+              {hasActiveSlicer ? ` / ${fixedAssets.length.toLocaleString('id-ID')}` : ''}
             </span>
           </div>
 
-          {/* Segmented View Switcher */}
           <div className="flex items-center gap-3 flex-wrap">
             <div className="inline-flex items-center p-1 rounded-full bg-black/[0.05] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.06]">
               {[
@@ -538,17 +524,72 @@ export default function Dashboard({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#17171A] border border-black/[0.09] dark:border-white/[0.1] text-neutral-800 dark:text-neutral-100 hover:bg-neutral-50 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer whitespace-nowrap"
           >
             <BarChart3 size={13} />
-            <span>{dashboardView === 'overview' ? 'Full analytics' : 'Kembali Overview'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportSummaryCsv}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-white bg-neutral-900 dark:bg-white dark:text-neutral-950 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shadow-xs"
-          >
-            <Download size={13} />
-            <span>Export CSV</span>
+            <span>{dashboardView === 'overview' ? 'Analitik Kelas' : 'Kembali Overview'}</span>
           </button>
         </div>
+      </div>
+
+      {/* 4 Interactive Cross-Filter Slicer Pills */}
+      <div className="flex flex-wrap items-center gap-2 pt-0.5" id="dashboard-slicers">
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 pr-1">
+          <SlidersHorizontal size={13} />
+          <span>Filter:</span>
+        </div>
+
+        <SlicerPill
+          label="Status Portofolio (PER-51)"
+          value={slicerPortfolio}
+          onChange={v => setSlicerPortfolio(v as any)}
+          active={slicerPortfolio !== 'Semua'}
+          options={[
+            { value: 'Semua', label: 'Portofolio: Semua' },
+            ...PER51_PORTFOLIO_STATUSES.map(p => ({ value: p.code, label: p.filterLabel }))
+          ]}
+        />
+
+        <SlicerPill
+          label="Kelas Aset (PER-51 Pasal 5)"
+          value={slicerClass}
+          onChange={v => setSlicerClass(v as any)}
+          active={slicerClass !== 'Semua'}
+          options={[
+            { value: 'Semua', label: 'Kelas Aset: Semua' },
+            ...PER51_ASSET_CLASSES.map(c => ({ value: c, label: c }))
+          ]}
+        />
+
+        <SlicerPill
+          label="Status Kepemilikan"
+          value={slicerOwnership}
+          onChange={v => setSlicerOwnership(v as any)}
+          active={slicerOwnership !== 'Semua'}
+          options={[
+            { value: 'Semua', label: 'Kepemilikan: Semua' },
+            ...PER51_OWNERSHIP_GROUPS.map(o => ({ value: o, label: o }))
+          ]}
+        />
+
+        <SlicerPill
+          label="Status Tagging"
+          value={slicerTagging}
+          onChange={v => setSlicerTagging(v as any)}
+          active={slicerTagging !== 'Semua'}
+          options={[
+            { value: 'Semua', label: 'Tagging: Semua' },
+            ...PER51_TAGGING_OPTIONS.map(t => ({ value: t, label: t }))
+          ]}
+        />
+
+        {hasActiveSlicer && (
+          <button
+            type="button"
+            onClick={resetAllSlicers}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 transition-colors cursor-pointer"
+          >
+            <RotateCcw size={12} />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
 
       {/* Animated View Switch */}
@@ -562,32 +603,37 @@ export default function Dashboard({
             transition={{ duration: 0.2 }}
             className="space-y-4 md:space-y-5"
           >
-            {/* 4-COL KPI ROW (1st card is signature dark spotlight card matching video) */}
+            {/* 4 Executive Scorecard KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
-              {/* Spotlight #1: Aset Tetap */}
+              {/* KPI #1: Total Aset Tetap (Dark Spotlight Card) */}
               <motion.button
                 type="button"
                 whileHover={{ y: -2 }}
                 transition={{ duration: 0.16 }}
                 onClick={() => setActiveTab('fixed-assets')}
-                className="studio-card-dark p-5 text-left relative overflow-hidden cursor-pointer flex flex-col justify-between min-h-[158px] group"
+                className="studio-card-dark p-5 text-left relative overflow-hidden cursor-pointer flex flex-col justify-between min-h-[168px] group"
               >
-                <div className="absolute -right-6 -bottom-6 opacity-[0.29] pointer-events-none">
+                <div className="absolute -right-6 -bottom-6 opacity-[0.25] pointer-events-none">
                   <CulturalMotifIcon themeId={theme.id} size={130} color="#F5E6B8" />
                 </div>
-                <div className="flex items-start justify-between relative z-10">
-                  <span className="text-xs font-medium text-white/65">Aset Tetap</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-400/15 text-emerald-300 tabular-nums">
-                    {assetProgress}% baik
+                <div className="flex items-start justify-between relative z-10 gap-2">
+                  <span className="text-xs font-medium text-white/70">Total Aset Tetap</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-400/15 text-emerald-300 tabular-nums shrink-0">
+                    {goodConditionPct}% baik
                   </span>
                 </div>
                 <div className="relative z-10 my-2">
                   <div className="text-[32px] leading-none font-display font-bold tracking-tight text-white tabular-nums">
-                    {fixedAssets.length.toLocaleString('id-ID')}
+                    {totalFilteredCount.toLocaleString('id-ID')}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-2 text-[11px] text-white/60 tabular-nums">
-                    <TrendingUp size={12} className="text-emerald-300" />
-                    <span>{goodConditionAssets.toLocaleString('id-ID')} unit kondisi baik</span>
+                  <div className="flex flex-col gap-0.5 mt-2 text-[11px] text-white/65 tabular-nums">
+                    <span className="font-mono font-semibold text-white/90" title={`Nilai Buku: Rp ${Math.round(totalBookValue).toLocaleString('id-ID')}`}>
+                      NB: {formatCompactRupiah(totalBookValue)}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <ShieldCheck size={11} className="text-emerald-300 shrink-0" />
+                      {goodConditionCount.toLocaleString('id-ID')} unit clean &amp; clear
+                    </span>
                   </div>
                 </div>
                 <div className="relative z-10 pt-3 border-t border-white/10 flex items-center justify-between text-xs font-medium text-white/80 group-hover:text-white transition-colors">
@@ -596,18 +642,87 @@ export default function Dashboard({
                 </div>
               </motion.button>
 
-              {/* Card #2: Tugas Aktif */}
+              {/* KPI #2: Rasio Tagging & Registrasi */}
+              <motion.button
+                type="button"
+                whileHover={{ y: -2 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => setActiveTab('fixed-assets-tagging')}
+                className="studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[168px] group"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400 block">
+                      Rasio Tagging QR
+                    </span>
+                    <div className="text-[32px] leading-none font-display font-bold tracking-tight text-neutral-900 dark:text-neutral-50 tabular-nums mt-3">
+                      {taggedPct}%
+                    </div>
+                  </div>
+                  <CircularProgressRing value={taggedPct} color={theme.primaryColor} />
+                </div>
+                <div className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-2 space-y-0.5 tabular-nums">
+                  <div className="flex items-center gap-1">
+                    <QrCode size={11} className="text-neutral-400 shrink-0" />
+                    <span>{untaggedCount.toLocaleString('id-ID')} belum ter-tag</span>
+                  </div>
+                  <div className="text-amber-700 dark:text-amber-400 font-medium">
+                    {zombieCount.toLocaleString('id-ID')} zombie asset (Rp0/Rp1)
+                  </div>
+                </div>
+                <div className="pt-3 mt-2 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-white transition-colors">
+                  <span>Buka tagging QR</span>
+                  <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
+                </div>
+              </motion.button>
+
+              {/* KPI #3: Aset Evaluasi / Idle (Status D) */}
+              <motion.button
+                type="button"
+                whileHover={{ y: -2 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => setSlicerPortfolio(prev => (prev === 'D' ? 'Semua' : 'D'))}
+                className={`studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[168px] group ${
+                  slicerPortfolio === 'D' ? 'ring-2 ring-amber-500/60' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                    Evaluasi / Idle (Status D)
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 tabular-nums shrink-0">
+                    {totalFilteredCount ? Math.round((statusDAssets.length / totalFilteredCount) * 100) : 0}%
+                  </span>
+                </div>
+                <div className="my-2">
+                  <div className="text-[32px] leading-none font-display font-bold tracking-tight text-neutral-900 dark:text-neutral-50 tabular-nums">
+                    {statusDAssets.length.toLocaleString('id-ID')}
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-2 text-[11px] tabular-nums">
+                    <Clock size={12} className={idleOver12mCount > 0 ? 'text-rose-500 shrink-0' : 'text-neutral-400 shrink-0'} />
+                    <span className={idleOver12mCount > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}>
+                      {idleOver12mCount.toLocaleString('id-ID')} unit &gt;12 bulan tanpa keputusan
+                    </span>
+                  </div>
+                </div>
+                <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-white transition-colors">
+                  <span>{slicerPortfolio === 'D' ? 'Tampilkan semua status' : 'Filter Status D'}</span>
+                  <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
+                </div>
+              </motion.button>
+
+              {/* KPI #4: Tugas Aktif (Task Management) */}
               <motion.button
                 type="button"
                 whileHover={{ y: -2 }}
                 transition={{ duration: 0.16 }}
                 onClick={() => setActiveTab('tasks')}
-                className="studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[158px] group"
+                className="studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[168px] group"
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Tugas Aktif</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-black/[0.05] dark:bg-white/[0.08] text-neutral-700 dark:text-neutral-200 tabular-nums">
-                    {taskProgress}% selesai
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-black/[0.05] dark:bg-white/[0.08] text-neutral-700 dark:text-neutral-200 tabular-nums shrink-0">
+                    {taskProgressPct}% selesai
                   </span>
                 </div>
                 <div className="my-2">
@@ -615,15 +730,10 @@ export default function Dashboard({
                     {activeTasks.toLocaleString('id-ID')}
                   </div>
                   <div className="flex items-center gap-1.5 mt-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
-                    {urgentTasks.length > 0 ? (
-                      <>
-                        <TrendingDown size={12} className="text-rose-500" />
-                        <span className="text-rose-600 dark:text-rose-400 font-medium">{urgentTasks.length} urgent</span>
-                        <span>dari {tasks.length}</span>
-                      </>
-                    ) : (
-                      <span>{completedTasks} selesai dari {tasks.length} tugas</span>
-                    )}
+                    <TrendingUp size={12} className="text-emerald-600 shrink-0" />
+                    <span>
+                      {completedTasks} selesai dari {totalTasks} tugas ({taskProgressPct}%)
+                    </span>
                   </div>
                 </div>
                 <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-white transition-colors">
@@ -631,446 +741,288 @@ export default function Dashboard({
                   <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
                 </div>
               </motion.button>
-
-              {/* Card #3: Satwa & CCTV with circular progress ring (like 71% ring in video) */}
-              <motion.button
-                type="button"
-                whileHover={{ y: -2 }}
-                transition={{ duration: 0.16 }}
-                onClick={() => setActiveTab('cctv')}
-                className="studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[158px] group"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400 block">
-                      Satwa &amp; CCTV
-                    </span>
-                    <div className="text-[32px] leading-none font-display font-bold tracking-tight text-neutral-900 dark:text-neutral-50 tabular-nums mt-3">
-                      {bioSecTotal.toLocaleString('id-ID')}
-                    </div>
-                  </div>
-                  <CircularProgressRing value={bioSecPct} color={theme.primaryColor} />
-                </div>
-                <div className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 tabular-nums">
-                  {healthyAnimals} satwa sehat · {activeCctvs} CCTV aktif
-                </div>
-                <div className="pt-3 mt-2 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-white transition-colors">
-                  <span>Pantau keamanan</span>
-                  <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </motion.button>
-
-              {/* Card #4: MEP & Museum */}
-              <motion.button
-                type="button"
-                whileHover={{ y: -2 }}
-                transition={{ duration: 0.16 }}
-                onClick={() => setActiveTab('mep')}
-                className="studio-card studio-card-hover p-5 text-left cursor-pointer flex flex-col justify-between min-h-[158px] group"
-              >
-                <div className="flex items-start justify-between">
-                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">MEP &amp; Museum</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    {techCulturePct}% siap
-                  </span>
-                </div>
-                <div className="my-2">
-                  <div className="text-[32px] leading-none font-display font-bold tracking-tight text-neutral-900 dark:text-neutral-50 tabular-nums">
-                    {techCultureTotal.toLocaleString('id-ID')}
-                  </div>
-                  <div className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-2 tabular-nums">
-                    {normalMeps} MEP normal · {intactMuseum} koleksi utuh
-                  </div>
-                </div>
-                <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-white transition-colors">
-                  <span>Lihat utilitas</span>
-                  <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </motion.button>
             </div>
 
-            {/* 2-COL MAIN VISUAL ROW (Dark Radial Gauge + Crisp Vertical Bar Chart matching 00:00–00:01) */}
+            {/* 3 Core PER-51 Overview Modules */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
-              {/* Left Dark Hero Gauge Card */}
-              <div className="lg:col-span-5 studio-card-dark p-6 relative overflow-hidden flex flex-col justify-between min-h-[340px]">
-                <div className="absolute -right-8 -top-8 opacity-[0.27] pointer-events-none">
-                  <CulturalMotifIcon themeId={theme.id} size={180} color="#F5E6B8" />
+              {/* 1. Matriks Portofolio PER-51 (Donut + Interactive Legend) */}
+              <div className="lg:col-span-7 studio-card-dark p-6 relative overflow-hidden flex flex-col justify-between">
+                <div className="absolute -right-10 -top-10 opacity-[0.22] pointer-events-none">
+                  <CulturalMotifIcon themeId={theme.id} size={185} color="#F5E6B8" />
                 </div>
 
-                <div className="relative z-10 flex items-center justify-between">
+                <div className="relative z-10 flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-display font-semibold text-white/95 tracking-tight">
-                      Kesiapan Kawasan
+                    <h2 className="text-sm font-display font-semibold text-white tracking-tight">
+                      Matriks Portofolio
                     </h2>
-                    <p className="text-[11px] text-white/50 mt-0.5">
-                      Rata-rata kondisi 5 domain aset TMII
+                    <p className="text-[11px] text-white/55 mt-0.5">
+                      Klik status untuk melakukan cross-filtering seluruh kartu dashboard
                     </p>
                   </div>
+                  {slicerPortfolio !== 'Semua' && (
+                    <button
+                      type="button"
+                      onClick={() => setSlicerPortfolio('Semua')}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
+                    >
+                      Semua
+                    </button>
+                  )}
                 </div>
 
-                <div className="relative z-10 my-4">
-                  <RadialGauge score={readinessScore} accentColor={theme.primaryColor} />
-                </div>
-
-                <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-semibold text-white">
-                      {readinessScore >= 80
-                        ? 'Performa sangat baik'
-                        : readinessScore >= 60
-                        ? 'Operasional terkendali'
-                        : 'Perlu tindak lanjut'}
-                    </p>
-                    <p className="text-[11px] text-white/55 mt-0.5 tabular-nums">
-                      {totalGoodUnits.toLocaleString('id-ID')} dari {totalAllAssets.toLocaleString('id-ID')} unit siap beroperasi
-                    </p>
+                <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 gap-5 items-center my-5">
+                  <div className="md:col-span-5">
+                    <PortfolioDonutChart
+                      segments={portfolioMatrix}
+                      totalUnits={totalFilteredCount}
+                      activeCode={slicerPortfolio}
+                      onSelect={code => setSlicerPortfolio(prev => (prev === code ? 'Semua' : code))}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDashboardView('analytics')}
-                    className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white/12 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
-                  >
-                    Rincian
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Interactive Bar Chart Card */}
-              <div className="lg:col-span-7 studio-card p-6 flex flex-col justify-between min-h-[340px]">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50 tracking-tight">
-                      Sebaran per Modul
-                    </h2>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">
-                      {barMode === 'total'
-                        ? `${(totalAllAssets + tasks.length).toLocaleString('id-ID')} total entri terdaftar`
-                        : `${(totalGoodUnits + completedTasks).toLocaleString('id-ID')} entri kondisi baik / selesai`}
-                    </p>
-                  </div>
-
-                  {/* Period / Mode toggle matching 2025 | 2026 in video */}
-                  <div className="inline-flex items-center p-0.5 rounded-full bg-black/[0.05] dark:bg-white/[0.07] shrink-0 self-start">
-                    {[
-                      { id: 'total' as const, label: 'Total' },
-                      { id: 'good' as const, label: 'Siap / Baik' }
-                    ].map(mode => {
-                      const active = barMode === mode.id;
+                  <div className="md:col-span-7 space-y-2.5">
+                    {portfolioMatrix.map(item => {
+                      const isActive = slicerPortfolio === item.code;
                       return (
                         <button
-                          key={mode.id}
+                          key={item.code}
                           type="button"
-                          onClick={() => setBarMode(mode.id)}
-                          className={`relative px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                            active
-                              ? 'text-neutral-900 dark:text-neutral-950'
-                              : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100'
+                          onClick={() => setSlicerPortfolio(prev => (prev === item.code ? 'Semua' : item.code))}
+                          className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-white/14 border-white/30'
+                              : 'bg-white/[0.05] border-white/[0.08] hover:bg-white/[0.10]'
                           }`}
                         >
-                          {active && (
-                            <motion.span
-                              layoutId="bar-mode-pill"
-                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                              className="absolute inset-0 rounded-full bg-white shadow-xs"
-                            />
-                          )}
-                          <span className="relative z-10">{mode.label}</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: item.color }}
+                              />
+                              <span className="text-xs font-semibold text-white truncate">
+                                {item.filterLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                              <span className="text-xs font-bold text-white">
+                                {item.count.toLocaleString('id-ID')} unit
+                              </span>
+                              <span className="text-[10.5px] font-mono text-white/60">
+                                ({item.pct}%)
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-2">
+                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <motion.div
+                                className="h-full rounded-full"
+                                style={{ backgroundColor: item.color }}
+                                initial={{ width: 0 }}
+                                animate={{ width: `${item.pct}%` }}
+                                transition={{ duration: 0.6 }}
+                              />
+                            </div>
+                            <span className="text-[10.5px] font-mono text-white/70 shrink-0 tabular-nums">
+                              {formatCompactRupiah(item.bookValue)}
+                            </span>
+                          </div>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Vertical Bars with dark floating hover tooltip */}
-                <div className="relative flex-1 flex items-end justify-between gap-3 sm:gap-5 pt-10 pb-2 px-1 sm:px-3 min-h-[210px]">
-                  {/* Subtle horizontal gridlines */}
-                  <div className="absolute inset-x-0 top-10 bottom-8 flex flex-col justify-between pointer-events-none">
-                    {[0, 1, 2, 3].map(g => (
-                      <div key={g} className="w-full border-t border-dashed border-black/[0.07] dark:border-white/[0.08]" />
-                    ))}
+                <div className="relative z-10 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/60 tabular-nums">
+                  <span>Nilai Perolehan: {formatCompactRupiah(totalAcquisitionCost)}</span>
+                  <span className="font-semibold text-white/85">Nilai Buku: {formatCompactRupiah(totalBookValue)}</span>
+                </div>
+              </div>
+
+              {/* 3. Panel "Perlu Keputusan Direksi" (Action Required - 3 Auto Rows) */}
+              <div className="lg:col-span-5 studio-card p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle size={16} className="text-amber-500 shrink-0" />
+                      <h2 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50 tracking-tight">
+                        Perlu Keputusan Direksi
+                      </h2>
+                    </div>
+                    <span className="text-[11px] font-mono font-semibold text-neutral-500 dark:text-neutral-400 tabular-nums">
+                      {totalPendingActions} item
+                    </span>
                   </div>
 
-                  {barSeries.map((item, idx) => {
-                    const value = barMode === 'total' ? item.total : item.good;
-                    const pctHeight = Math.max(4, Math.round((value / maxBarVal) * 100));
-                    const ratio = item.total ? Math.round((item.good / item.total) * 100) : 0;
-                    const isHovered = hoveredBarIdx === idx;
-                    const isPrimary = idx === 0;
-
-                    return (
-                      <div
-                        key={item.label}
-                        className="relative flex-1 flex flex-col items-center justify-end h-full group cursor-pointer z-10"
-                        onMouseEnter={() => setHoveredBarIdx(idx)}
-                        onMouseLeave={() => setHoveredBarIdx(null)}
-                        onClick={() => setActiveTab(item.tab)}
-                      >
-                        {/* Dark floating tooltip (exact match to 00:01) */}
-                        <AnimatePresence>
-                          {isHovered && (
-                            <motion.div
-                              initial={{ opacity: 0, y: 6, scale: 0.95 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                              transition={{ duration: 0.14 }}
-                              className="absolute -top-2 -translate-y-full bg-[#111113] dark:bg-white text-white dark:text-neutral-950 rounded-xl px-3 py-2 shadow-xl text-[11px] whitespace-nowrap pointer-events-none z-20"
-                            >
-                              <div className="font-semibold mb-0.5">{item.label}</div>
-                              <div className="flex items-center justify-between gap-3 font-mono tabular-nums text-[10px] opacity-80">
-                                <span>Total</span>
-                                <span>{item.total.toLocaleString('id-ID')}</span>
-                              </div>
-                              <div className="flex items-center justify-between gap-3 font-mono tabular-nums text-[10px] text-emerald-300 dark:text-emerald-700">
-                                <span>Siap</span>
-                                <span>{ratio}%</span>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-
-                        <div className="w-full max-w-[46px] h-[145px] flex items-end justify-center">
-                          <motion.div
-                            className="w-full rounded-t-[10px] rounded-b-[4px] transition-colors"
-                            initial={{ height: 0 }}
-                            animate={{ height: `${pctHeight}%` }}
-                            transition={{ duration: 0.6, delay: idx * 0.04, ease: [0.22, 1, 0.36, 1] }}
-                            style={{
-                              backgroundColor: isHovered
-                                ? theme.primaryColor
-                                : isPrimary
-                                ? '#111113'
-                                : undefined
-                            }}
-                          >
-                            {!isHovered && !isPrimary && (
-                              <div className="w-full h-full rounded-t-[10px] rounded-b-[4px] bg-black/[0.08] dark:bg-white/[0.12]" />
-                            )}
-                            {!isHovered && isPrimary && (
-                              <div
-                                className="w-full h-full rounded-t-[10px] rounded-b-[4px]"
-                                style={{ backgroundColor: theme.primaryColor }}
-                              />
-                            )}
-                          </motion.div>
+                  <div className="space-y-2.5">
+                    {/* Row 1: Idle (Status D) >12 Bulan */}
+                    <button
+                      type="button"
+                      onClick={() => setSlicerPortfolio('D')}
+                      className="w-full p-3.5 rounded-2xl bg-black/[0.025] dark:bg-white/[0.045] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-3 text-left cursor-pointer group"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                          <Clock size={16} />
                         </div>
-
-                        <span className="mt-2.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white transition-colors truncate max-w-full">
-                          {item.short}
-                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 leading-snug">
+                            Aset Idle (Status D) &gt; 12 Bulan
+                          </p>
+                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                            Menunggu arahan optimalisasi / tindak lanjut
+                          </p>
+                        </div>
                       </div>
-                    );
-                  })}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`font-mono text-lg font-bold tabular-nums ${idleOver12mCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-neutral-400'}`}>
+                          {idleOver12mCount}
+                        </span>
+                        <ArrowUpRight size={14} className="text-neutral-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      </div>
+                    </button>
+
+                    {/* Row 2: Usulan Penghapusbukuan */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('fixed-assets')}
+                      className="w-full p-3.5 rounded-2xl bg-black/[0.025] dark:bg-white/[0.045] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-3 text-left cursor-pointer group"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                          <FileWarning size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 leading-snug">
+                            Paket Usulan Penghapusbukuan
+                          </p>
+                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                            Usulan, KJPP, dan Proses Dekom / RUPS
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`font-mono text-lg font-bold tabular-nums ${pendingDisposalCount > 0 ? 'text-violet-600 dark:text-violet-400' : 'text-neutral-400'}`}>
+                          {pendingDisposalCount}
+                        </span>
+                        <ArrowUpRight size={14} className="text-neutral-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      </div>
+                    </button>
+
+                    {/* Row 3: Tugas Overdue */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tasks')}
+                      className="w-full p-3.5 rounded-2xl bg-black/[0.025] dark:bg-white/[0.045] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-3 text-left cursor-pointer group"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                          <AlertTriangle size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 leading-snug">
+                            Tugas Overdue (Lewat Tenggat)
+                          </p>
+                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                            {overdueTasks.length > 0
+                              ? `Prioritas: ${overdueTasks[0].title}`
+                              : 'Seluruh tugas berjalan sesuai jadwal'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`font-mono text-lg font-bold tabular-nums ${overdueTasks.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
+                          {overdueTasks.length}
+                        </span>
+                        <ArrowUpRight size={14} className="text-neutral-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      </div>
+                    </button>
+                  </div>
                 </div>
+
+                {totalPendingActions === 0 ? (
+                  <div className="mt-4 pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 size={14} />
+                    <span>Tidak ada keputusan tertunda pada filter ini.</span>
+                  </div>
+                ) : (
+                  <div className="mt-4 pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <span>Tersinkronisasi otomatis dengan filter aktif</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('fixed-assets')}
+                      className="font-semibold text-neutral-900 dark:text-white hover:underline cursor-pointer"
+                    >
+                      Kelola →
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Bottom Clean Operational Strip */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
-              {/* Urgent Operational Issues */}
-              <div className="lg:col-span-5 studio-card p-5 space-y-3.5">
-                <div className="flex items-center justify-between">
+            {/* 2. Pipeline Status Disposal & Penghapusbukuan */}
+            <div className="studio-card p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <div>
                   <div className="flex items-center gap-2">
-                    <AlertTriangle size={15} className="text-amber-500" />
-                    <h3 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50">
-                      Perlu Perhatian
-                    </h3>
+                    <Layers size={16} style={{ color: theme.primaryColor }} />
+                    <h2 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50 tracking-tight">
+                      Pipeline Status Disposal &amp; Penghapusbukuan
+                    </h2>
                   </div>
-                  <span className="text-[11px] font-mono font-semibold text-neutral-500 dark:text-neutral-400 tabular-nums">
-                    {totalUrgentCount} isu
-                  </span>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                    Pemisahan aset non-aktif (termasuk Demolished &amp; Dihapuskan) sesuai tahapan PER-51
+                  </p>
                 </div>
-
-                {totalUrgentCount === 0 ? (
-                  <div className="py-7 flex flex-col items-center text-center">
-                    <CheckCircle2 size={22} className="text-emerald-500 mb-2" />
-                    <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                      Seluruh sistem normal
-                    </p>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
-                      Tidak ada kerusakan atau tugas urgent terbuka.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {urgentTasks.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('tasks')}
-                        className="w-full p-3 rounded-2xl bg-black/[0.025] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors flex items-center justify-between text-left cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wide">
-                            Tugas Urgent
-                          </span>
-                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate mt-0.5">
-                            {urgentTasks[0].title}
-                          </p>
-                        </div>
-                        <span className="font-mono text-sm font-bold text-neutral-900 dark:text-white tabular-nums shrink-0">
-                          {urgentTasks.length}
-                        </span>
-                      </button>
-                    )}
-
-                    {sickAnimals.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('animals')}
-                        className="w-full p-3 rounded-2xl bg-black/[0.025] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors flex items-center justify-between text-left cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wide">
-                            Satwa Perawatan
-                          </span>
-                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate mt-0.5">
-                            {sickAnimals[0].name}
-                          </p>
-                        </div>
-                        <span className="font-mono text-sm font-bold text-neutral-900 dark:text-white tabular-nums shrink-0">
-                          {sickAnimals.length}
-                        </span>
-                      </button>
-                    )}
-
-                    {brokenCctvs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('cctv')}
-                        className="w-full p-3 rounded-2xl bg-black/[0.025] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors flex items-center justify-between text-left cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wide">
-                            CCTV Offline
-                          </span>
-                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate mt-0.5">
-                            {brokenCctvs[0].name}
-                          </p>
-                        </div>
-                        <span className="font-mono text-sm font-bold text-neutral-900 dark:text-white tabular-nums shrink-0">
-                          {brokenCctvs.length}
-                        </span>
-                      </button>
-                    )}
-
-                    {problemMeps.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('mep')}
-                        className="w-full p-3 rounded-2xl bg-black/[0.025] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors flex items-center justify-between text-left cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wide">
-                            MEP Bermasalah
-                          </span>
-                          <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate mt-0.5">
-                            {problemMeps[0].name}
-                          </p>
-                        </div>
-                        <span className="font-mono text-sm font-bold text-neutral-900 dark:text-white tabular-nums shrink-0">
-                          {problemMeps.length}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Quick module actions */}
-                <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.07] grid grid-cols-2 gap-2">
-                  {[
-                    { tab: 'fixed-assets-locations', label: 'Peta Aset', icon: MapPin },
-                    { tab: 'fixed-assets-tagging', label: 'Tagging QR', icon: QrCode },
-                    { tab: 'fixed-assets-mutation', label: 'Mutasi BAST', icon: FileText },
-                    { tab: 'fixed-assets-opname', label: 'Stock Opname', icon: Layers }
-                  ].map(item => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.tab}
-                        type="button"
-                        onClick={() => setActiveTab(item.tab)}
-                        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] text-xs font-medium text-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer"
-                      >
-                        <Icon size={13} style={{ color: theme.primaryColor }} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('fixed-assets')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white cursor-pointer self-start sm:self-auto"
+                >
+                  <span>Buka Database</span>
+                  <ArrowRight size={13} />
+                </button>
               </div>
 
-              {/* Recent Tasks Feed */}
-              <div className="lg:col-span-7 studio-card p-5 space-y-3.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50">
-                      Penugasan Terbaru
-                    </h3>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Pekerjaan aktif yang sedang berjalan
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('tasks')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white cursor-pointer"
-                  >
-                    <span>Semua</span>
-                    <ArrowUpRight size={13} />
-                  </button>
-                </div>
-
-                <div className="divide-y divide-black/[0.06] dark:divide-white/[0.07]">
-                  {recentTasks.length === 0 ? (
-                    <p className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                      Tidak ada tugas aktif saat ini.
-                    </p>
-                  ) : (
-                    recentTasks.map(task => (
-                      <button
-                        key={task.id}
-                        type="button"
-                        onClick={() => setActiveTab('tasks')}
-                        className="w-full py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-4 text-left hover:opacity-80 transition-opacity cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                task.priority === 'Urgent'
-                                  ? 'bg-rose-500'
-                                  : task.priority === 'Tinggi'
-                                  ? 'bg-amber-500'
-                                  : 'bg-neutral-400'
-                              }`}
-                            />
-                            <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
-                              {task.title}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 pl-3.5 truncate">
-                            {task.category} · {task.assignee || 'Belum ditugaskan'}
-                          </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {disposalPipeline.map((stage, idx) => {
+                  const toneClasses = [
+                    'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/50 text-amber-700 dark:text-amber-300',
+                    'bg-blue-50/70 dark:bg-blue-950/30 border-blue-200/70 dark:border-blue-800/50 text-blue-700 dark:text-blue-300',
+                    'bg-violet-50/70 dark:bg-violet-950/30 border-violet-200/70 dark:border-violet-800/50 text-violet-700 dark:text-violet-300',
+                    'bg-neutral-100/80 dark:bg-white/[0.05] border-black/[0.08] dark:border-white/[0.1] text-neutral-700 dark:text-neutral-300'
+                  ][idx];
+                  return (
+                    <div
+                      key={stage.stage}
+                      className={`relative p-4 rounded-2xl border ${toneClasses} flex flex-col justify-between min-h-[104px]`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider opacity-80">
+                          Tahap {idx + 1}
+                        </span>
+                        {idx < 3 && (
+                          <ArrowRight size={12} className="hidden lg:block opacity-50" />
+                        )}
+                      </div>
+                      <div className="mt-2">
+                        <div className="text-2xl font-display font-bold tabular-nums leading-none">
+                          {stage.count.toLocaleString('id-ID')}
+                          <span className="text-xs font-medium opacity-75 ml-1">unit</span>
                         </div>
-
-                        <div className="text-right shrink-0">
-                          <span className="inline-block text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-neutral-700 dark:text-neutral-200">
-                            {task.status}
-                          </span>
-                          {task.dueDate && (
-                            <span className="block text-[10px] font-mono text-neutral-400 mt-0.5 tabular-nums">
-                              {task.dueDate}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
+                        <p className="text-xs font-semibold mt-1.5 leading-tight">{stage.stage}</p>
+                        <p className="text-[10.5px] font-mono opacity-75 mt-1 tabular-nums">
+                          {formatCompactRupiah(stage.bookValue)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </motion.div>
         ) : (
-          /* ---------- ANALYTICS VIEW (matching reference video 00:02–00:03) ---------- */
+          /* ================= ANALITIK TAB (100% Fixed Assets PER-51 + Tasks) ================= */
           <motion.div
             key="analytics-pane"
             initial={{ opacity: 0, y: 10 }}
@@ -1079,378 +1031,262 @@ export default function Dashboard({
             transition={{ duration: 0.2 }}
             className="space-y-4 md:space-y-5"
           >
-            {/* Filter Toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(['Semua', 'Baik', 'Rusak Ringan', 'Rusak Berat'] as const).map(opt => {
-                  const active = conditionFilter === opt;
+            {/* Metric Mode Toggle Row */}
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Distribusi 8 Kelas Aset (PER-51 Pasal 5) dan tren perolehan berdasarkan filter aktif
+              </p>
+              <div className="inline-flex items-center p-0.5 rounded-full bg-black/[0.05] dark:bg-white/[0.07]">
+                {[
+                  { id: 'count' as const, label: 'Jumlah Unit' },
+                  { id: 'bookValue' as const, label: 'Nilai Buku (Rp)' }
+                ].map(opt => {
+                  const active = analyticsMetric === opt.id;
                   return (
                     <button
-                      key={opt}
+                      key={opt.id}
                       type="button"
-                      onClick={() => setConditionFilter(opt)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      onClick={() => setAnalyticsMetric(opt.id)}
+                      className={`relative px-3.5 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer ${
                         active
-                          ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 shadow-xs'
-                          : 'bg-white dark:bg-[#17171A] border border-black/[0.07] dark:border-white/[0.09] text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
+                          ? 'text-neutral-900 dark:text-neutral-950'
+                          : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100'
                       }`}
                     >
-                      {opt}
+                      {active && (
+                        <motion.span
+                          layoutId="analytics-metric-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-full bg-white shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{opt.label}</span>
                     </button>
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowCompare(!showCompare)}
-                className="inline-flex items-center gap-2.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 cursor-pointer self-start sm:self-auto"
-              >
-                <span
-                  className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                    showCompare ? 'bg-neutral-900 dark:bg-white justify-end' : 'bg-black/15 dark:bg-white/15 justify-start'
-                  }`}
-                >
-                  <span className="w-4 h-4 rounded-full bg-white dark:bg-neutral-950 shadow-xs" />
-                </span>
-                <span>vs baseline</span>
-              </button>
             </div>
 
-            {/* 5-COL MINI SPARKLINE CARDS (matching 00:02–00:03) */}
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              {[
-                {
-                  title: 'Aset Terfilter',
-                  value: filteredFixedAssets.length.toLocaleString('id-ID'),
-                  sub: `${assetProgress}% kondisi baik`,
-                  spark: timelineData.map(d => d.current),
-                  dark: true
-                },
-                {
-                  title: 'Kondisi Baik',
-                  value: goodConditionAssets.toLocaleString('id-ID'),
-                  sub: 'unit layak pakai',
-                  spark: [goodConditionAssets * 0.6, goodConditionAssets * 0.72, goodConditionAssets * 0.7, goodConditionAssets * 0.85, goodConditionAssets * 0.92, goodConditionAssets]
-                },
-                {
-                  title: 'Rusak Ringan',
-                  value: minorDamageAssets.toLocaleString('id-ID'),
-                  sub: 'perlu servis ringan',
-                  spark: [minorDamageAssets * 0.9, minorDamageAssets * 0.7, minorDamageAssets * 1.05, minorDamageAssets * 0.8, minorDamageAssets * 0.95, minorDamageAssets]
-                },
-                {
-                  title: 'Rusak Berat',
-                  value: majorDamageAssets.toLocaleString('id-ID'),
-                  sub: 'prioritas perbaikan',
-                  spark: [majorDamageAssets * 1.1, majorDamageAssets * 0.9, majorDamageAssets * 0.85, majorDamageAssets * 1.0, majorDamageAssets * 0.75, majorDamageAssets]
-                },
-                {
-                  title: 'Demolished',
-                  value: demolishedAssets.toLocaleString('id-ID'),
-                  sub: 'penghapusan / arsip',
-                  spark: [demolishedAssets * 0.5, demolishedAssets * 0.6, demolishedAssets * 0.8, demolishedAssets * 0.9, demolishedAssets * 0.95, demolishedAssets]
-                }
-              ].map((card, i) => (
-                <div
-                  key={card.title}
-                  className={`${
-                    card.dark ? 'studio-card-dark col-span-2 lg:col-span-1' : 'studio-card'
-                  } p-4 flex flex-col justify-between gap-2 overflow-hidden`}
-                >
-                  <div>
-                    <span
-                      className={`text-[11px] font-medium block ${
-                        card.dark ? 'text-white/65' : 'text-neutral-500 dark:text-neutral-400'
-                      }`}
-                    >
-                      {card.title}
-                    </span>
-                    <div
-                      className={`text-[24px] leading-tight font-display font-bold tracking-tight mt-1 tabular-nums ${
-                        card.dark ? 'text-white' : 'text-neutral-900 dark:text-neutral-50'
-                      }`}
-                    >
-                      {card.value}
-                    </div>
-                    <span
-                      className={`text-[10px] font-medium ${
-                        card.dark ? 'text-emerald-300' : 'text-neutral-400 dark:text-neutral-500'
-                      }`}
-                    >
-                      {card.sub}
-                    </span>
-                  </div>
-                  <Sparkline
-                    data={card.spark.map(v => (Number.isFinite(v) ? v : 0))}
-                    stroke={i === 1 ? '#10B981' : i === 2 ? '#F59E0B' : i === 3 ? '#EF4444' : theme.primaryColor}
-                    darkCard={card.dark}
-                  />
-                </div>
-              ))}
-            </div>
-
-            {/* 2-COL MAIN CHART ROW */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
-              {/* Left Wide Smooth Area Chart (matching 00:03) */}
-              <div className="lg:col-span-8 studio-card p-6 flex flex-col justify-between">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-2">
+              {/* Acquisition Timeline Area Chart */}
+              <div className="lg:col-span-7 studio-card p-6">
+                <div className="flex items-start justify-between gap-2 mb-4">
                   <div>
                     <h2 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50">
-                      Tren Pencatatan Aset
+                      Tren Perolehan Aset Tetap
                     </h2>
-                    <div className="flex items-baseline gap-2.5 mt-1">
-                      <span className="text-[28px] leading-none font-display font-bold tracking-tight text-neutral-900 dark:text-white tabular-nums">
-                        {filteredFixedAssets.length.toLocaleString('id-ID')}
-                      </span>
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                        filter: {conditionFilter}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-3 h-0.5 rounded-full" style={{ backgroundColor: theme.primaryColor }} />
-                      Periode aktif
-                    </span>
-                    {showCompare && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 border-t border-dashed border-neutral-400" />
-                        Baseline
-                      </span>
-                    )}
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">
+                      {analyticsMetric === 'count'
+                        ? `${totalFilteredCount.toLocaleString('id-ID')} unit terfilter`
+                        : `Total Nilai Buku ${formatCompactRupiah(totalBookValue)}`}
+                    </p>
                   </div>
                 </div>
 
-                {/* Interactive SVG Area Chart */}
-                <div className="relative w-full mt-2">
+                <div className="relative w-full">
                   <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto overflow-visible">
                     <defs>
-                      <linearGradient id="tmiiAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={theme.primaryColor} stopOpacity="0.18" />
-                        <stop offset="100%" stopColor={theme.primaryColor} stopOpacity="0" />
+                      <linearGradient id="per51AreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stopColor={theme.primaryColor} stopOpacity="0.26" />
+                        <stop offset="100%" stopColor={theme.primaryColor} stopOpacity="0.01" />
                       </linearGradient>
                     </defs>
 
-                    {/* Gridlines + Y-ticks */}
-                    {[0, 0.33, 0.66, 1].map((t, i) => {
-                      const y = padT + (chartH - padT - padB) * (1 - t);
-                      const val = Math.round(lineMax * t);
+                    {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
+                      const y = padT + (chartH - padT - padB) * (1 - frac);
                       return (
-                        <g key={i}>
-                          <line
-                            x1={padL}
-                            x2={chartW - padR}
-                            y1={y}
-                            y2={y}
-                            stroke="currentColor"
-                            strokeDasharray={t === 0 ? undefined : '3 4'}
-                            className="text-black/[0.08] dark:text-white/[0.09]"
-                          />
-                          <text
-                            x={padL - 8}
-                            y={y + 3}
-                            textAnchor="end"
-                            className="fill-neutral-400 text-[10px] font-mono tabular-nums"
-                          >
-                            {val}
-                          </text>
-                        </g>
+                        <line
+                          key={idx}
+                          x1={padL}
+                          x2={chartW - padR}
+                          y1={y}
+                          y2={y}
+                          stroke="currentColor"
+                          strokeDasharray="3 4"
+                          className="text-black/[0.08] dark:text-white/[0.09]"
+                        />
                       );
                     })}
 
-                    {/* Area fill */}
                     {areaPath && (
-                      <motion.path
-                        d={areaPath}
-                        fill="url(#tmiiAreaGrad)"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.6 }}
-                      />
+                      <path d={areaPath} fill="url(#per51AreaGrad)" />
                     )}
 
-                    {/* Dashed baseline */}
-                    {showCompare && baselinePath && (
+                    {smoothLine && (
                       <motion.path
-                        d={baselinePath}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeDasharray="4 4"
-                        className="text-neutral-400/70 dark:text-neutral-500/70"
-                        initial={{ pathLength: 0 }}
-                        animate={{ pathLength: 1 }}
-                        transition={{ duration: 0.85 }}
-                      />
-                    )}
-
-                    {/* Main curve */}
-                    {mainLinePath && (
-                      <motion.path
-                        d={mainLinePath}
+                        d={smoothLine}
                         fill="none"
                         stroke={theme.primaryColor}
-                        strokeWidth="2.3"
+                        strokeWidth="2.5"
                         strokeLinecap="round"
                         initial={{ pathLength: 0 }}
                         animate={{ pathLength: 1 }}
-                        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                        transition={{ duration: 0.8 }}
                       />
                     )}
 
-                    {/* Crosshair & hover points */}
-                    {linePoints.map((p, idx) => {
-                      const active = hoveredPointIdx === idx;
-                      return (
-                        <g
-                          key={p.label}
+                    {linePoints.map((pt, idx) => (
+                      <g key={pt.label}>
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={hoveredPointIdx === idx ? 6 : 4}
+                          fill={theme.primaryColor}
+                          stroke="#FFFFFF"
+                          strokeWidth="2"
+                          className="cursor-pointer transition-all"
                           onMouseEnter={() => setHoveredPointIdx(idx)}
                           onMouseLeave={() => setHoveredPointIdx(null)}
-                          className="cursor-pointer"
+                        />
+                        <text
+                          x={pt.x}
+                          y={chartH - 10}
+                          textAnchor="middle"
+                          className="fill-neutral-500 text-[10px] font-mono"
                         >
-                          {active && (
-                            <line
-                              x1={p.x}
-                              x2={p.x}
-                              y1={padT}
-                              y2={chartH - padB}
-                              stroke="currentColor"
-                              strokeDasharray="3 3"
-                              className="text-neutral-400 dark:text-neutral-500"
-                            />
-                          )}
-                          <circle
-                            cx={p.x}
-                            cy={p.y}
-                            r={active ? 5 : 3}
-                            fill={active ? theme.primaryColor : '#FFFFFF'}
-                            stroke={theme.primaryColor}
-                            strokeWidth="2"
-                          />
-                          <text
-                            x={p.x}
-                            y={chartH - 12}
-                            textAnchor="middle"
-                            className="fill-neutral-400 text-[10px] font-mono"
-                          >
-                            {p.label}
-                          </text>
-                          <rect
-                            x={p.x - 24}
-                            y={padT}
-                            width={48}
-                            height={chartH - padT}
-                            fill="transparent"
-                          />
-                        </g>
-                      );
-                    })}
+                          {pt.label}
+                        </text>
+                      </g>
+                    ))}
                   </svg>
 
-                  {/* Floating tooltip card */}
-                  <AnimatePresence>
-                    {hoveredPointIdx !== null && linePoints[hoveredPointIdx] && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0 }}
-                        className="absolute top-2 right-2 bg-white dark:bg-[#1C1C20] border border-black/[0.08] dark:border-white/[0.12] rounded-2xl px-3.5 py-2.5 shadow-lg text-[11px] min-w-[140px] pointer-events-none"
-                      >
-                        <div className="font-semibold text-neutral-900 dark:text-white mb-1">
-                          Periode {linePoints[hoveredPointIdx].label}
-                        </div>
-                        <div className="flex items-center justify-between gap-4 font-mono tabular-nums text-neutral-700 dark:text-neutral-200">
-                          <span>Tercatat</span>
-                          <span className="font-semibold">{linePoints[hoveredPointIdx].current}</span>
-                        </div>
-                        {showCompare && (
-                          <div className="flex items-center justify-between gap-4 font-mono tabular-nums text-neutral-400 mt-0.5">
-                            <span>Baseline</span>
-                            <span>{linePoints[hoveredPointIdx].baseline}</span>
-                          </div>
-                        )}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {hoveredPointIdx !== null && linePoints[hoveredPointIdx] && (
+                    <div className="absolute top-2 right-2 bg-[#111113] dark:bg-white text-white dark:text-neutral-950 rounded-xl px-3 py-2 text-[11px] shadow-lg pointer-events-none tabular-nums">
+                      <div className="font-bold font-mono">{linePoints[hoveredPointIdx].label}</div>
+                      <div>{linePoints[hoveredPointIdx].count.toLocaleString('id-ID')} unit</div>
+                      <div className="opacity-80">{formatCompactRupiah(linePoints[hoveredPointIdx].bookValue)}</div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Right Breakdown Card (exact match to "Online vs In store" card at 00:03) */}
-              <div className="lg:col-span-4 studio-card p-6 flex flex-col justify-between gap-5">
-                <div>
+              {/* 8 Asset Classes PER-51 Breakdown */}
+              <div className="lg:col-span-5 studio-card p-6">
+                <div className="mb-4">
                   <h2 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50">
-                    Siap vs Perlu Perbaikan
+                    8 Kelas Aset (PER-51 Pasal 5)
                   </h2>
-
-                  <div className="flex items-end justify-between mt-4">
-                    <div>
-                      <span className="text-[30px] leading-none font-display font-bold text-neutral-900 dark:text-white tabular-nums">
-                        {overallGoodPct}%
-                      </span>
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400 ml-1.5">siap</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[20px] leading-none font-display font-semibold text-neutral-400 dark:text-neutral-500 tabular-nums">
-                        {100 - overallGoodPct}%
-                      </span>
-                      <span className="text-xs text-neutral-400 ml-1.5">perlu cek</span>
-                    </div>
-                  </div>
-
-                  {/* Dual horizontal ratio bar */}
-                  <div className="h-2.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden flex mt-3">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${overallGoodPct}%` }}
-                      transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full rounded-full"
-                      style={{ backgroundColor: theme.primaryColor }}
-                    />
-                  </div>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                    Klik kelas aset untuk menerapkan slicer filter
+                  </p>
                 </div>
 
-                {/* Domain breakdown rows */}
-                <div className="space-y-3 pt-2 border-t border-black/[0.06] dark:border-white/[0.07]">
-                  {[
-                    { label: 'Aset Tetap', ok: goodConditionAssets, total: fixedAssets.length, pct: assetProgress, tab: 'fixed-assets' },
-                    { label: 'Satwa Sehat', ok: healthyAnimals, total: animals.length, pct: animalProgress, tab: 'animals' },
-                    { label: 'CCTV Aktif', ok: activeCctvs, total: cctvs.length, pct: cctvProgress, tab: 'cctv' },
-                    { label: 'MEP Normal', ok: normalMeps, total: meps.length, pct: mepProgress, tab: 'mep' },
-                    { label: 'Museum Utuh', ok: intactMuseum, total: museumCollections.length, pct: museumProgress, tab: 'museum' }
-                  ].map(row => (
+                <div className="space-y-2.5">
+                  {classBreakdown.map(item => {
+                    const val = analyticsMetric === 'count' ? item.count : item.bookValue;
+                    const pct = Math.round((val / maxClassValue) * 100);
+                    const isSelected = slicerClass === item.assetClass;
+                    return (
+                      <button
+                        key={item.assetClass}
+                        type="button"
+                        onClick={() => setSlicerClass(prev => (prev === item.assetClass ? 'Semua' : item.assetClass))}
+                        className={`w-full text-left p-2.5 rounded-xl transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-black/[0.06] dark:bg-white/[0.1]'
+                            : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-neutral-800 dark:text-neutral-100 truncate">
+                            {item.assetClass}
+                          </span>
+                          <span className="font-mono font-bold text-neutral-900 dark:text-white shrink-0 tabular-nums">
+                            {analyticsMetric === 'count'
+                              ? `${item.count.toLocaleString('id-ID')} unit`
+                              : formatCompactRupiah(item.bookValue)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.09] overflow-hidden">
+                          <motion.div
+                            className="h-full rounded-full"
+                            style={{ backgroundColor: theme.primaryColor }}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${val > 0 ? Math.max(3, pct) : 0}%` }}
+                            transition={{ duration: 0.5 }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Ownership & Task Management Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
+              <div className="lg:col-span-6 studio-card p-6">
+                <h3 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50 mb-4">
+                  Distribusi Kepemilikan (PER-51)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {PER51_OWNERSHIP_GROUPS.map(group => {
+                    const items = filteredAssets.filter(a => a.ownershipGroup === group);
+                    const nb = items.reduce((s, a) => s + a.bookValue, 0);
+                    const active = slicerOwnership === group;
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        onClick={() => setSlicerOwnership(prev => (prev === group ? 'Semua' : group))}
+                        className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'border-neutral-900 dark:border-white bg-black/[0.05] dark:bg-white/[0.08]'
+                            : 'border-black/[0.07] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.03] hover:bg-black/[0.04]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 leading-snug">
+                          {group}
+                        </div>
+                        <div className="text-2xl font-display font-bold text-neutral-900 dark:text-white mt-2 tabular-nums">
+                          {items.length.toLocaleString('id-ID')}
+                        </div>
+                        <div className="text-[10.5px] font-mono text-neutral-500 dark:text-neutral-400 mt-1 tabular-nums">
+                          {formatCompactRupiah(nb)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 studio-card p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-display font-semibold text-neutral-900 dark:text-neutral-50">
+                      Ringkasan Task Management
+                    </h3>
                     <button
-                      key={row.label}
                       type="button"
-                      onClick={() => setActiveTab(row.tab)}
-                      className="w-full flex items-center justify-between text-left hover:opacity-75 transition-opacity cursor-pointer"
+                      onClick={() => setActiveTab('tasks')}
+                      className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:underline cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: row.pct >= 80 ? '#10B981' : row.pct >= 50 ? '#F59E0B' : '#EF4444' }}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
-                            {row.label}
+                      Buka Board →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {(['Belum Dimulai', 'Sedang Berjalan', 'Ditunda', 'Selesai'] as const).map(status => {
+                      const count = tasks.filter(t => t.status === status).length;
+                      return (
+                        <div
+                          key={status}
+                          className="p-3 rounded-2xl bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.07]"
+                        >
+                          <div className="text-[10.5px] text-neutral-500 dark:text-neutral-400 font-medium truncate">
+                            {status}
                           </div>
-                          <div className="text-[10px] text-neutral-500 dark:text-neutral-400 tabular-nums">
-                            {row.ok} dari {row.total} unit
+                          <div className="text-xl font-display font-bold text-neutral-900 dark:text-white mt-1 tabular-nums">
+                            {count}
                           </div>
                         </div>
-                      </div>
-                      <span className="text-xs font-mono font-semibold text-neutral-900 dark:text-white tabular-nums">
-                        {row.pct}%
-                      </span>
-                    </button>
-                  ))}
+                      );
+                    })}
+                  </div>
                 </div>
-
-                <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
-                  <span>Perlu tindak lanjut</span>
-                  <span className="font-mono font-semibold text-neutral-900 dark:text-white">
-                    {totalNeedsAttentionUnits.toLocaleString('id-ID')} unit
+                <div className="mt-4 pt-3 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
+                  <span>Progres penyelesaian: <strong className="text-neutral-900 dark:text-white">{completedTasks}/{totalTasks} ({taskProgressPct}%)</strong></span>
+                  <span className={overdueTasks.length > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-emerald-600'}>
+                    {overdueTasks.length} overdue
                   </span>
                 </div>
               </div>

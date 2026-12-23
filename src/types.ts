@@ -54,6 +54,21 @@ export interface FixedAsset {
   lastMaintenance?: string;
   nextMaintenance?: string;
   notes?: string;
+  // PER-51/TWC/2026 Governance Fields
+  portfolioStatus?: 'A' | 'B' | 'C' | 'D';
+  assetClassPer51?:
+    | 'Tanah'
+    | 'Bangunan Lapangan'
+    | 'Bangunan Prasarana'
+    | 'Bangunan Gedung'
+    | 'Kendaraan Bermotor'
+    | 'Mesin & Peralatan'
+    | 'Perabotan & Perlengkapan'
+    | 'Instalasi & Jaringan';
+  disposalStage?: 'Usulan' | 'Review / KJPP' | 'Proses Dekom / RUPS' | 'Sudah Hapus Buku (Arsip)' | '';
+  idleSince?: string;
+  picUser?: string;
+  isTagged?: boolean;
   createdAt: string;
   createdBy?: string;
   createdByName?: string;

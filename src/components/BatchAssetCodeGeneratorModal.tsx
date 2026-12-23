@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Sparkles, 
@@ -10,21 +10,13 @@ import {
   X, 
   Search, 
   ArrowRight, 
-  SlidersHorizontal,
   Loader2,
-  Database,
-  RefreshCw,
-  Info,
-  ShieldCheck,
-  Building2,
-  MapPin
+  Database
 } from 'lucide-react';
+import { doc, writeBatch } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { FixedAsset, ConfiguredLocation, ConfiguredCategory, AppTheme } from '../types';
-import { 
-  generateBatchAssetCodes, 
-  BatchAssetCodeItem, 
-  BatchGenerateOptions 
-} from '../lib/assetCodeGenerator';
+import { generateBatchAssetCodes } from '../lib/assetCodeGenerator';
 import { exportToExcel } from '../lib/excel';
 
 interface BatchAssetCodeGeneratorModalProps {
@@ -54,6 +46,10 @@ export default function BatchAssetCodeGeneratorModal({
   const [applyProgress, setApplyProgress] = useState<{ current: number; total: number } | null>(null);
   const [copiedNotification, setCopiedNotification] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const wasOpenRef = useRef(false);
+  const prevModeRef = useRef(mode);
 
   // Compute batch code generation results
   const batchResult = useMemo(() => {
@@ -64,16 +60,27 @@ export default function BatchAssetCodeGeneratorModal({
     });
   }, [assets, mode, configuredLocations, configuredCategories]);
 
-  // Initial selection: auto-select assets that need change
+  // Auto-select assets that need change only when modal opens or mode switches
+  // (avoids resetting selection or clearing successMessage on live Firestore updates)
   React.useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !wasOpenRef.current;
+    const modeChanged = isOpen && prevModeRef.current !== mode;
+
+    if (justOpened || modeChanged) {
       const needChangeIds = new Set(
         batchResult.items.filter(item => item.hasChanged).map(i => i.id)
       );
       setSelectedIds(needChangeIds);
-      setSuccessMessage(null);
+      setShowConfirm(false);
+      setErrorMessage(null);
+      if (justOpened) {
+        setSuccessMessage(null);
+      }
     }
-  }, [isOpen, batchResult.items]);
+
+    wasOpenRef.current = isOpen;
+    prevModeRef.current = mode;
+  }, [isOpen, mode, batchResult.items]);
 
   // Filtered items based on search and tab
   const filteredItems = useMemo(() => {
@@ -166,39 +173,66 @@ export default function BatchAssetCodeGeneratorModal({
     exportToExcel(exportData, `Daftar_Kodefikasi_Aset_TMII_${new Date().toISOString().split('T')[0]}`);
   };
 
-  // Commit updates to database
-  const handleApplyToDatabase = async () => {
+  // Open inline confirmation panel (avoid blocked window.confirm in iframe)
+  const handleRequestApply = () => {
+    setErrorMessage(null);
     const itemsToUpdate = batchResult.items.filter(
       item => selectedIds.has(item.id) && item.hasChanged
     );
 
     if (itemsToUpdate.length === 0) {
-      alert('Tidak ada aset terpilih yang memerlukan perubahan kode.');
+      setErrorMessage('Tidak ada aset terpilih yang memerlukan perubahan kode.');
       return;
     }
 
-    const confirmMsg = `Anda akan memperbarui kode aset untuk ${itemsToUpdate.length} unit ke format standar TMII.\n\nTindakan ini akan langsung menyinkronkan data ke database Firestore. Lanjutkan?`;
-    if (!window.confirm(confirmMsg)) return;
+    setShowConfirm(true);
+  };
 
+  // Commit updates atomically to Firestore in chunks of 400 (max batch limit is 500)
+  const handleApplyToDatabase = async () => {
+    const itemsToUpdate = batchResult.items
+      .filter(item => selectedIds.has(item.id) && item.hasChanged)
+      .map(item => ({ id: item.id, code: item.generatedCode }));
+
+    if (itemsToUpdate.length === 0) {
+      setShowConfirm(false);
+      setErrorMessage('Tidak ada aset terpilih yang memerlukan perubahan kode.');
+      return;
+    }
+
+    setShowConfirm(false);
+    setErrorMessage(null);
+    setSuccessMessage(null);
     setIsApplying(true);
     setApplyProgress({ current: 0, total: itemsToUpdate.length });
 
     let successCount = 0;
+    const CHUNK_SIZE = 400;
+
     try {
-      for (let i = 0; i < itemsToUpdate.length; i++) {
-        const item = itemsToUpdate[i];
-        await onUpdateAsset(item.id, {
-          code: item.generatedCode
-        });
-        successCount++;
-        setApplyProgress({ current: i + 1, total: itemsToUpdate.length });
+      for (let start = 0; start < itemsToUpdate.length; start += CHUNK_SIZE) {
+        const chunk = itemsToUpdate.slice(start, start + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const entry of chunk) {
+          batch.update(doc(db, 'fixed_asset', entry.id), { code: entry.code });
+        }
+        await batch.commit();
+        successCount += chunk.length;
+        setApplyProgress({ current: successCount, total: itemsToUpdate.length });
       }
 
       setSuccessMessage(`Berhasil memperbarui ${successCount} kode aset ke format standar resmi TMII!`);
       setSelectedIds(new Set());
     } catch (err: any) {
       console.error('Error batch updating asset codes:', err);
-      alert(`Terjadi kendala saat memperbarui aset: ${err.message}`);
+      const msg = err?.code === 'permission-denied'
+        ? 'Izin ditolak. Pastikan Anda masuk sebagai Admin untuk memperbarui kode aset secara massal.'
+        : (err?.message || 'Gagal memperbarui database Firestore.');
+      setErrorMessage(
+        successCount > 0
+          ? `Sebagian berhasil (${successCount}/${itemsToUpdate.length} aset). Kendala: ${msg}`
+          : `Gagal menerapkan kode ke database: ${msg}`
+      );
     } finally {
       setIsApplying(false);
       setApplyProgress(null);
@@ -268,7 +302,7 @@ export default function BatchAssetCodeGeneratorModal({
           </div>
         </div>
 
-        {/* Success Alert */}
+        {/* Success / Error Alerts */}
         <AnimatePresence>
           {successMessage && (
             <motion.div
@@ -284,6 +318,25 @@ export default function BatchAssetCodeGeneratorModal({
               <button 
                 onClick={() => setSuccessMessage(null)}
                 className="text-emerald-700 hover:text-emerald-900 p-1 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </motion.div>
+          )}
+          {errorMessage && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="bg-rose-50 border-b border-rose-200 px-6 py-3 flex items-center justify-between text-rose-800 text-xs font-semibold"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={16} className="text-rose-600 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+              <button 
+                onClick={() => setErrorMessage(null)}
+                className="text-rose-700 hover:text-rose-900 p-1 cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -434,7 +487,7 @@ export default function BatchAssetCodeGeneratorModal({
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="border border-slate-200 rounded-2xl overflow-x-auto shadow-xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100/80 text-[10px] font-bold text-slate-600 uppercase tracking-wider border-b border-slate-200">
@@ -584,6 +637,13 @@ export default function BatchAssetCodeGeneratorModal({
                   Menyimpan ke database: {applyProgress.current} dari {applyProgress.total} aset...
                 </span>
               </div>
+            ) : showConfirm ? (
+              <div className="flex items-center gap-2 text-amber-800">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                <span className="font-semibold">
+                  Konfirmasi: perbarui <strong>{selectedChangeCount} kode aset</strong> ke format standar TMII di Firestore?
+                </span>
+              </div>
             ) : (
               <div>
                 <span>Terpilih: <strong>{totalSelectedCount} aset</strong> ({selectedChangeCount} perlu pembaruan kode).</span>
@@ -595,33 +655,55 @@ export default function BatchAssetCodeGeneratorModal({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isApplying}
-              className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyToDatabase}
-              disabled={isApplying || selectedChangeCount === 0}
-              className="inline-flex items-center gap-2 px-5 py-2 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ backgroundColor: theme.primaryColor }}
-            >
-              {isApplying ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Memperbarui Database...</span>
-                </>
-              ) : (
-                <>
-                  <Database size={16} />
-                  <span>Terapkan Kode ke Database ({selectedChangeCount})</span>
-                </>
-              )}
-            </button>
+            {showConfirm && !isApplying ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm(false)}
+                  className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Kembali
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyToDatabase}
+                  className="inline-flex items-center gap-2 px-5 py-2 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer bg-emerald-600 hover:bg-emerald-700"
+                >
+                  <CheckCircle2 size={16} />
+                  <span>Ya, Terapkan Sekarang ({selectedChangeCount})</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={isApplying}
+                  className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRequestApply}
+                  disabled={isApplying || selectedChangeCount === 0}
+                  className="inline-flex items-center gap-2 px-5 py-2 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: theme.primaryColor }}
+                >
+                  {isApplying ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Memperbarui Database...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Database size={16} />
+                      <span>Terapkan Kode ke Database ({selectedChangeCount})</span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </motion.div>

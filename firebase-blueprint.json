@@ -62,6 +62,12 @@
         "lastMaintenance": { "type": "string" },
         "nextMaintenance": { "type": "string" },
         "notes": { "type": "string" },
+        "portfolioStatus": { "type": "string", "enum": ["A", "B", "C", "D"] },
+        "assetClassPer51": { "type": "string" },
+        "disposalStage": { "type": "string" },
+        "idleSince": { "type": "string" },
+        "picUser": { "type": "string" },
+        "isTagged": { "type": "boolean" },
         "createdAt": { "type": "string" },
         "createdBy": { "type": "string" },
         "createdByName": { "type": "string" }

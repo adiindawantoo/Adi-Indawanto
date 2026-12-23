@@ -39,7 +39,10 @@ import {
   ChevronDown,
   ChevronUp,
   UserCheck,
-  Clock
+  Clock,
+  Columns3,
+  RotateCcw,
+  Filter
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -65,6 +68,62 @@ import {
   ASSET_OWNERSHIP_RULES, 
   ASSET_CATEGORY_RULES 
 } from '../lib/assetCodeGenerator';
+import {
+  PER51_PORTFOLIO_STATUSES,
+  PER51_ASSET_CLASSES,
+  PER51_OWNERSHIP_GROUPS,
+  PER51_TAGGING_OPTIONS,
+  PER51_DISPOSAL_STAGES,
+  Per51PortfolioCode,
+  Per51AssetClass,
+  Per51DisposalStage,
+  getPortfolioMeta,
+  getAssetPortfolioStatus,
+  getAssetClassPer51,
+  getOwnershipGroup,
+  isZombieAsset,
+  isAssetTagged,
+  getAssetDisposalStage,
+  getAssetBookValue,
+  getAssetAcquisitionYear,
+  formatCompactRupiah
+} from '../lib/per51';
+
+const VISIBLE_COLS_STORAGE_KEY = 'tmii_fixed_assets_visible_cols_v1';
+
+interface TableColumnDef {
+  key: string;
+  label: string;
+  defaultVisible: boolean;
+  locked?: boolean;
+}
+
+const ALL_TABLE_COLUMNS: TableColumnDef[] = [
+  { key: 'code', label: 'Kode Aset', defaultVisible: true, locked: true },
+  { key: 'name', label: 'Nama Barang', defaultVisible: true, locked: true },
+  { key: 'portfolioStatus', label: 'Status Portofolio (PER-51)', defaultVisible: true },
+  { key: 'assetClassPer51', label: 'Kelas Aset (PER-51)', defaultVisible: true },
+  { key: 'ownership', label: 'Kepemilikan', defaultVisible: true },
+  { key: 'location', label: 'Lokasi & Ruangan', defaultVisible: true },
+  { key: 'picUser', label: 'PIC / User', defaultVisible: true },
+  { key: 'acquisitionCost', label: 'Nilai Perolehan', defaultVisible: true },
+  { key: 'bookValue', label: 'Nilai Buku (NBV)', defaultVisible: true },
+  { key: 'condition', label: 'Kondisi', defaultVisible: true },
+  { key: 'tagging', label: 'Status Tagging', defaultVisible: true },
+  { key: 'status', label: 'Status Operasional', defaultVisible: true },
+  { key: 'brand', label: 'Merk dan Tipe', defaultVisible: false },
+  { key: 'area', label: 'Area / Wilayah', defaultVisible: false },
+  { key: 'category', label: 'Kategori', defaultVisible: false },
+  { key: 'type', label: 'Jenis', defaultVisible: false },
+  { key: 'acquisitionDate', label: 'Tanggal Perolehan', defaultVisible: false },
+  { key: 'usefulLife', label: 'Masa Manfaat', defaultVisible: false },
+  { key: 'classification', label: 'Aset / LVA', defaultVisible: false },
+  { key: 'disposalStage', label: 'Tahap Disposal', defaultVisible: false },
+  { key: 'photoUrl', label: 'Foto & Lampiran', defaultVisible: false },
+  { key: 'registrationLog', label: 'Log Registrasi', defaultVisible: false }
+];
+
+const DEFAULT_VISIBLE_COL_KEYS = ALL_TABLE_COLUMNS.filter(c => c.defaultVisible).map(c => c.key);
 
 interface FixedAssetsProps {
   assets: FixedAsset[];
@@ -99,6 +158,76 @@ export default function FixedAssets({
   const [locationFilter, setLocationFilter] = useState('Semua');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isManualLocationInput, setIsManualLocationInput] = useState(false);
+
+  // PER-51 Per-Column Filters
+  const [showColumnFilters, setShowColumnFilters] = useState(false);
+  const [colFilterCode, setColFilterCode] = useState('');
+  const [colFilterName, setColFilterName] = useState('');
+  const [colFilterPortfolio, setColFilterPortfolio] = useState('Semua');
+  const [colFilterAssetClass, setColFilterAssetClass] = useState('Semua');
+  const [colFilterOwnership, setColFilterOwnership] = useState('Semua');
+  const [colFilterLocation, setColFilterLocation] = useState('');
+  const [colFilterPic, setColFilterPic] = useState('');
+  const [colFilterTagging, setColFilterTagging] = useState('Semua');
+  const [colFilterYear, setColFilterYear] = useState('Semua');
+
+  // Column Visibility Picker (persisted in localStorage)
+  const [showColumnPicker, setShowColumnPicker] = useState(false);
+  const [showExportCsvMenu, setShowExportCsvMenu] = useState(false);
+  const colPickerRef = React.useRef<HTMLDivElement>(null);
+  const exportCsvRef = React.useRef<HTMLDivElement>(null);
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(VISIBLE_COLS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const ensured = new Set<string>(parsed);
+          ensured.add('code');
+          ensured.add('name');
+          return Array.from(ensured);
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+    return DEFAULT_VISIBLE_COL_KEYS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VISIBLE_COLS_STORAGE_KEY, JSON.stringify(visibleColumns));
+    } catch {
+      // ignore storage error
+    }
+  }, [visibleColumns]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (colPickerRef.current && !colPickerRef.current.contains(e.target as Node)) {
+        setShowColumnPicker(false);
+      }
+      if (exportCsvRef.current && !exportCsvRef.current.contains(e.target as Node)) {
+        setShowExportCsvMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const toggleColumnVisibility = (key: string) => {
+    const colDef = ALL_TABLE_COLUMNS.find(c => c.key === key);
+    if (colDef?.locked) return;
+    setVisibleColumns(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
+
+  const activeColSet = React.useMemo(() => new Set(visibleColumns), [visibleColumns]);
+  const orderedVisibleColumns = React.useMemo(
+    () => ALL_TABLE_COLUMNS.filter(c => activeColSet.has(c.key)),
+    [activeColSet]
+  );
 
   // Active locations list from settings database or fallback
   const activeLocationsList = React.useMemo(() => {
@@ -138,21 +267,27 @@ export default function FixedAssets({
 
   // Resizable column widths (state in pixels)
   const [colWidths, setColWidths] = useState<Record<string, number>>({
-    code: 110,
-    name: 200,
-    classification: 110,
+    code: 148,
+    name: 210,
+    portfolioStatus: 138,
+    assetClassPer51: 168,
+    classification: 100,
     brand: 130,
-    ownership: 130,
+    ownership: 148,
     area: 120,
-    location: 160,
-    category: 120,
-    type: 120,
+    location: 165,
+    picUser: 130,
+    category: 130,
+    type: 130,
     acquisitionDate: 120,
-    acquisitionCost: 135,
-    usefulLife: 100,
-    condition: 110,
-    status: 100,
-    photoUrl: 100,
+    acquisitionCost: 140,
+    bookValue: 140,
+    usefulLife: 105,
+    condition: 115,
+    tagging: 125,
+    disposalStage: 155,
+    status: 110,
+    photoUrl: 110,
     registrationLog: 150
   });
 
@@ -208,6 +343,14 @@ export default function FixedAssets({
   const [formLastMaintenance, setFormLastMaintenance] = useState('');
   const [formNextMaintenance, setFormNextMaintenance] = useState('');
   const [formNotes, setFormNotes] = useState('');
+  // PER-51 mandatory & governance form fields
+  const [formPortfolioStatus, setFormPortfolioStatus] = useState<Per51PortfolioCode | ''>('');
+  const [formAssetClassPer51, setFormAssetClassPer51] = useState<Per51AssetClass | ''>('');
+  const [formDisposalStage, setFormDisposalStage] = useState<Per51DisposalStage | ''>('');
+  const [formIdleSince, setFormIdleSince] = useState('');
+  const [formPicUser, setFormPicUser] = useState('');
+  const [formIsTagged, setFormIsTagged] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   
   const [driveFile, setDriveFile] = useState<{ id: string; name: string; url: string } | null>(null);
   const [manualDriveUrl, setManualDriveUrl] = useState('');
@@ -311,7 +454,54 @@ export default function FixedAssets({
   // Reset page when search or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, conditionFilter, statusFilter, sortColumn, sortDirection]);
+  }, [
+    searchTerm,
+    conditionFilter,
+    statusFilter,
+    locationFilter,
+    colFilterCode,
+    colFilterName,
+    colFilterPortfolio,
+    colFilterAssetClass,
+    colFilterOwnership,
+    colFilterLocation,
+    colFilterPic,
+    colFilterTagging,
+    colFilterYear,
+    sortColumn,
+    sortDirection
+  ]);
+
+  const hasActiveFilter =
+    searchTerm.trim() !== '' ||
+    conditionFilter !== 'Semua' ||
+    statusFilter !== 'Semua' ||
+    locationFilter !== 'Semua' ||
+    colFilterCode.trim() !== '' ||
+    colFilterName.trim() !== '' ||
+    colFilterPortfolio !== 'Semua' ||
+    colFilterAssetClass !== 'Semua' ||
+    colFilterOwnership !== 'Semua' ||
+    colFilterLocation.trim() !== '' ||
+    colFilterPic.trim() !== '' ||
+    colFilterTagging !== 'Semua' ||
+    colFilterYear !== 'Semua';
+
+  const handleResetAllFilters = () => {
+    setSearchTerm('');
+    setConditionFilter('Semua');
+    setStatusFilter('Semua');
+    setLocationFilter('Semua');
+    setColFilterCode('');
+    setColFilterName('');
+    setColFilterPortfolio('Semua');
+    setColFilterAssetClass('Semua');
+    setColFilterOwnership('Semua');
+    setColFilterLocation('');
+    setColFilterPic('');
+    setColFilterTagging('Semua');
+    setColFilterYear('Semua');
+  };
 
   const resetForm = () => {
     setEditingAsset(null);
@@ -337,6 +527,13 @@ export default function FixedAssets({
     setFormLastMaintenance('');
     setFormNextMaintenance('');
     setFormNotes('');
+    setFormPortfolioStatus('C');
+    setFormAssetClassPer51('Mesin & Peralatan');
+    setFormDisposalStage('');
+    setFormIdleSince('');
+    setFormPicUser('');
+    setFormIsTagged(false);
+    setFormError(null);
     setDriveFile(null);
     setManualDriveUrl('');
     setManualDriveName('');
@@ -415,6 +612,13 @@ export default function FixedAssets({
     setFormLastMaintenance(asset.lastMaintenance || '');
     setFormNextMaintenance(asset.nextMaintenance || '');
     setFormNotes(asset.notes || '');
+    setFormPortfolioStatus(getAssetPortfolioStatus(asset));
+    setFormAssetClassPer51(getAssetClassPer51(asset));
+    setFormDisposalStage(asset.disposalStage || '');
+    setFormIdleSince(asset.idleSince || '');
+    setFormPicUser(asset.picUser || '');
+    setFormIsTagged(isAssetTagged(asset));
+    setFormError(null);
     if (asset.driveFileUrl && asset.driveFileName) {
       setDriveFile({
         id: '',
@@ -510,12 +714,21 @@ export default function FixedAssets({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!formCode.trim() || !formName.trim()) {
-      alert('Kode Aset dan Nama Barang wajib diisi.');
+      setFormError('Kode Aset dan Nama Barang wajib diisi.');
+      return;
+    }
+    if (!formPortfolioStatus) {
+      setFormError('Status Portofolio (PER-51) wajib dipilih (Status A / B / C / D).');
+      return;
+    }
+    if (!formAssetClassPer51) {
+      setFormError('Kelas Aset (PER-51) wajib dipilih dari 8 kelas baku.');
       return;
     }
 
-    const assetPayload = {
+    const assetPayload: Omit<FixedAsset, 'id' | 'createdAt'> = {
       code: formCode,
       name: formName,
       brand: formBrand,
@@ -539,7 +752,13 @@ export default function FixedAssets({
       driveFileName: manualDriveName.trim() || driveFile?.name || (manualDriveUrl.trim() ? 'Lampiran Berkas' : ''),
       lastMaintenance: formLastMaintenance,
       nextMaintenance: formNextMaintenance,
-      notes: formNotes
+      notes: formNotes,
+      portfolioStatus: formPortfolioStatus,
+      assetClassPer51: formAssetClassPer51,
+      disposalStage: formDisposalStage,
+      idleSince: formPortfolioStatus === 'D' ? formIdleSince : '',
+      picUser: formPicUser.trim(),
+      isTagged: formIsTagged
     };
 
     try {
@@ -551,7 +770,7 @@ export default function FixedAssets({
       setIsModalOpen(false);
       resetForm();
     } catch (err: any) {
-      alert(`Gagal menyimpan aset: ${err.message}`);
+      setFormError(`Gagal menyimpan aset: ${err.message}`);
     }
   };
 
@@ -565,24 +784,201 @@ export default function FixedAssets({
     }
   };
 
+  // Enrich every asset once with deterministic PER-51 values & live book value
+  const currentYearMonth = new Date().toISOString().slice(0, 7);
+  const enrichedAssets = React.useMemo(() => {
+    return assets.map(a => ({
+      raw: a,
+      portfolioStatus: getAssetPortfolioStatus(a),
+      assetClassPer51: getAssetClassPer51(a),
+      ownershipGroup: getOwnershipGroup(a),
+      isTagged: isAssetTagged(a),
+      isZombie: isZombieAsset(a),
+      disposalStage: getAssetDisposalStage(a),
+      bookValue: getAssetBookValue(a, currentYearMonth),
+      acquisitionYear: getAssetAcquisitionYear(a)
+    }));
+  }, [assets, currentYearMonth]);
+
+  const availableYears = React.useMemo(() => {
+    const yrs = new Set<string>();
+    enrichedAssets.forEach(item => {
+      if (item.acquisitionYear !== '-') yrs.add(item.acquisitionYear);
+    });
+    return Array.from(yrs).sort().reverse();
+  }, [enrichedAssets]);
+
+  // Filter Aset (Global Search + Legacy dropdowns + 10 PER-51 Column Filters)
+  const filteredEnriched = React.useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const fCode = colFilterCode.trim().toLowerCase();
+    const fName = colFilterName.trim().toLowerCase();
+    const fLoc = colFilterLocation.trim().toLowerCase();
+    const fPic = colFilterPic.trim().toLowerCase();
+
+    return enrichedAssets.filter(item => {
+      const asset = item.raw;
+
+      const matchesSearch =
+        !q ||
+        (asset.code || '').toLowerCase().includes(q) ||
+        (asset.name || '').toLowerCase().includes(q) ||
+        (asset.brand && asset.brand.toLowerCase().includes(q)) ||
+        (asset.location && asset.location.toLowerCase().includes(q)) ||
+        (asset.room && asset.room.toLowerCase().includes(q)) ||
+        (asset.ownership && asset.ownership.toLowerCase().includes(q)) ||
+        (asset.area && asset.area.toLowerCase().includes(q)) ||
+        (asset.category && asset.category.toLowerCase().includes(q)) ||
+        (asset.classification && asset.classification.toLowerCase().includes(q)) ||
+        (asset.type && asset.type.toLowerCase().includes(q)) ||
+        (asset.picUser && asset.picUser.toLowerCase().includes(q)) ||
+        item.assetClassPer51.toLowerCase().includes(q);
+
+      const matchesCondition = conditionFilter === 'Semua' || asset.condition === conditionFilter;
+      const matchesStatus = statusFilter === 'Semua' || asset.status === statusFilter;
+      const matchesLocationSelect = locationFilter === 'Semua' || asset.location === locationFilter;
+
+      const matchesCode = !fCode || (asset.code || '').toLowerCase().includes(fCode);
+      const matchesName = !fName || (asset.name || '').toLowerCase().includes(fName);
+      const matchesPortfolio = colFilterPortfolio === 'Semua' || item.portfolioStatus === colFilterPortfolio;
+      const matchesAssetClass = colFilterAssetClass === 'Semua' || item.assetClassPer51 === colFilterAssetClass;
+      const matchesOwnership = colFilterOwnership === 'Semua' || item.ownershipGroup === colFilterOwnership;
+      const matchesLocText =
+        !fLoc ||
+        (asset.location || '').toLowerCase().includes(fLoc) ||
+        (asset.area || '').toLowerCase().includes(fLoc) ||
+        (asset.room || '').toLowerCase().includes(fLoc);
+      const matchesPic = !fPic || (asset.picUser || asset.createdByName || '').toLowerCase().includes(fPic);
+      const matchesTagging =
+        colFilterTagging === 'Semua' ||
+        (colFilterTagging === 'Sudah Ter-tag' && item.isTagged) ||
+        (colFilterTagging === 'Belum Ter-tag' && !item.isTagged) ||
+        (colFilterTagging === 'Zombie Asset (Rp0/Rp1)' && item.isZombie);
+      const matchesYear = colFilterYear === 'Semua' || item.acquisitionYear === colFilterYear;
+
+      return (
+        matchesSearch &&
+        matchesCondition &&
+        matchesStatus &&
+        matchesLocationSelect &&
+        matchesCode &&
+        matchesName &&
+        matchesPortfolio &&
+        matchesAssetClass &&
+        matchesOwnership &&
+        matchesLocText &&
+        matchesPic &&
+        matchesTagging &&
+        matchesYear
+      );
+    });
+  }, [
+    enrichedAssets,
+    searchTerm,
+    conditionFilter,
+    statusFilter,
+    locationFilter,
+    colFilterCode,
+    colFilterName,
+    colFilterPortfolio,
+    colFilterAssetClass,
+    colFilterOwnership,
+    colFilterLocation,
+    colFilterPic,
+    colFilterTagging,
+    colFilterYear
+  ]);
+
+  // Sort Aset
+  const sortedEnriched = React.useMemo(() => {
+    return [...filteredEnriched].sort((a, b) => {
+      let valA: string | number = '';
+      let valB: string | number = '';
+
+      if (sortColumn === 'bookValue') {
+        valA = a.bookValue;
+        valB = b.bookValue;
+      } else if (sortColumn === 'portfolioStatus') {
+        valA = a.portfolioStatus;
+        valB = b.portfolioStatus;
+      } else if (sortColumn === 'assetClassPer51') {
+        valA = a.assetClassPer51.toLowerCase();
+        valB = b.assetClassPer51.toLowerCase();
+      } else if (sortColumn === 'acquisitionYear') {
+        valA = a.acquisitionYear;
+        valB = b.acquisitionYear;
+      } else {
+        const ra = a.raw[sortColumn as keyof FixedAsset];
+        const rb = b.raw[sortColumn as keyof FixedAsset];
+        valA = typeof ra === 'number' ? ra : String(ra || '').toLowerCase();
+        valB = typeof rb === 'number' ? rb : String(rb || '').toLowerCase();
+      }
+
+      if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
+      if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredEnriched, sortColumn, sortDirection]);
+
+  // Pagination Slice
+  const totalPages = Math.ceil(sortedEnriched.length / itemsPerPage) || 1;
+  const paginatedEnriched = sortedEnriched.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  // Dynamic Auto-Sum Summary Bar calculations (real-time from filtered result)
+  const filteredTotalCount = filteredEnriched.length;
+  const filteredTotalCost = React.useMemo(
+    () => filteredEnriched.reduce((sum, i) => sum + (Number(i.raw.acquisitionCost) || 0), 0),
+    [filteredEnriched]
+  );
+  const filteredTotalBookValue = React.useMemo(
+    () => filteredEnriched.reduce((sum, i) => sum + i.bookValue, 0),
+    [filteredEnriched]
+  );
+  const filteredPortfolioCounts = React.useMemo(() => {
+    const counts = { A: 0, B: 0, C: 0, D: 0 };
+    filteredEnriched.forEach(i => {
+      counts[i.portfolioStatus] += 1;
+    });
+    return counts;
+  }, [filteredEnriched]);
+  const filteredGoodCount = React.useMemo(
+    () => filteredEnriched.filter(i => i.raw.condition === 'Baik').length,
+    [filteredEnriched]
+  );
+  const filteredBrokenCount = React.useMemo(
+    () => filteredEnriched.filter(i => i.raw.condition === 'Rusak Ringan' || i.raw.condition === 'Rusak Berat').length,
+    [filteredEnriched]
+  );
+
+  // Export Excel (filtered rows)
   const handleExport = () => {
-    const exportData = assets.map(a => {
+    const exportData = sortedEnriched.map(item => {
+      const a = item.raw;
       const maintInfo = maintenanceSummaryMap[a.id] || maintenanceSummaryMap[a.code] || { totalCost: 0, count: 0 };
       const transList = mutationSummaryMap[a.id] || mutationSummaryMap[a.code] || [];
       return {
         'ID Aset': a.id,
         'Kode Aset': a.code,
         'Nama Barang': a.name,
+        'Status Portofolio (PER-51)': getPortfolioMeta(item.portfolioStatus).label,
+        'Kelas Aset (PER-51)': item.assetClassPer51,
         'Aset / LVA': a.classification || 'Aset',
         'Merk & Tipe': a.brand || '',
         'Kepemilikan': a.ownership || '',
+        'Grup Kepemilikan (PER-51)': item.ownershipGroup,
         'Area': a.area || '',
         'Lokasi': a.location || '',
         'Detail Ruangan': a.room || '',
+        'PIC / User': a.picUser || '',
         'Kategori': a.category || '',
         'Jenis': a.type || '',
         'Tanggal Perolehan': a.acquisitionDate || '',
+        'Tahun Perolehan': item.acquisitionYear,
         'Nilai Perolehan (IDR)': a.acquisitionCost || 0,
+        'Nilai Buku / NBV (IDR)': Math.round(item.bookValue),
+        'Status Tagging': item.isTagged ? 'Sudah Ter-tag' : 'Belum Ter-tag',
+        'Zombie Asset': item.isZombie ? 'Ya (Rp0/Rp1)' : 'Tidak',
+        'Tahap Disposal': item.disposalStage || '-',
         'Metode Depresiasi': a.depreciationMethod || 'Garis Lurus',
         'Golongan Pajak': a.usefulLifeGroup || '',
         'Masa Manfaat': a.usefulLife || '',
@@ -594,56 +990,60 @@ export default function FixedAssets({
         'Status': a.status || '',
         'Foto Aset': a.photoUrl || '',
         'Lampiran GDrive': a.driveFileUrl || '',
-        'Terakhir Servis': a.lastMaintenance || '',
-        'Prediksi Servis Berikutnya': a.nextMaintenance || '',
         'Keterangan': a.notes || '',
         'Tanggal Input': a.createdAt
       };
     });
-    exportToExcel(exportData, 'Database_Fixed_Assets_TMII', 'Aset_Tetap');
+    exportToExcel(exportData, 'Database_Fixed_Assets_PER51_TMII', 'Aset_Tetap');
   };
 
-  // Filter Aset
-  const filteredAssets = assets.filter(asset => {
-    const matchesSearch = 
-      asset.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      asset.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (asset.brand && asset.brand.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.location && asset.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.room && asset.room.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.ownership && asset.ownership.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.area && asset.area.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.category && asset.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.classification && asset.classification.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (asset.type && asset.type.toLowerCase().includes(searchTerm.toLowerCase()));
+  // Export CSV (filtered rows, choosing visible columns only or all columns)
+  const handleExportCsv = (scope: 'visible' | 'all') => {
+    const getCellText = (item: (typeof sortedEnriched)[number], key: string): string => {
+      const a = item.raw;
+      switch (key) {
+        case 'code': return a.code || '';
+        case 'name': return a.name || '';
+        case 'portfolioStatus': return getPortfolioMeta(item.portfolioStatus).label;
+        case 'assetClassPer51': return item.assetClassPer51;
+        case 'ownership': return a.ownership || '';
+        case 'location': return a.room ? `${a.location || ''} - ${a.room}` : (a.location || '');
+        case 'picUser': return a.picUser || '';
+        case 'acquisitionCost': return String(Math.round(Number(a.acquisitionCost) || 0));
+        case 'bookValue': return String(Math.round(item.bookValue));
+        case 'condition': return a.condition || '';
+        case 'tagging': return item.isZombie ? 'Zombie (Rp0/Rp1)' : (item.isTagged ? 'Sudah Ter-tag' : 'Belum Ter-tag');
+        case 'status': return a.status || '';
+        case 'brand': return a.brand || '';
+        case 'area': return a.area || '';
+        case 'category': return a.category || '';
+        case 'type': return a.type || '';
+        case 'acquisitionDate': return a.acquisitionDate || '';
+        case 'usefulLife': return a.usefulLife || '';
+        case 'classification': return a.classification || 'Aset';
+        case 'disposalStage': return item.disposalStage || '-';
+        case 'photoUrl': return a.photoUrl || '';
+        case 'registrationLog': return a.createdByName || a.createdBy || '';
+        default: return '';
+      }
+    };
 
-    const matchesCondition = conditionFilter === 'Semua' || asset.condition === conditionFilter;
-    const matchesStatus = statusFilter === 'Semua' || asset.status === statusFilter;
+    const colsToExport = scope === 'visible' ? orderedVisibleColumns : ALL_TABLE_COLUMNS;
+    const headerRow = colsToExport.map(c => c.label);
+    const dataRows = sortedEnriched.map(item => colsToExport.map(c => getCellText(item, c.key)));
+    const csv = [headerRow, ...dataRows]
+      .map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
 
-    return matchesSearch && matchesCondition && matchesStatus;
-  });
-
-  // Sort Aset
-  const sortedAssets = [...filteredAssets].sort((a, b) => {
-    let valA = a[sortColumn as keyof FixedAsset] || '';
-    let valB = b[sortColumn as keyof FixedAsset] || '';
-
-    if (typeof valA === 'string') valA = valA.toLowerCase();
-    if (typeof valB === 'string') valB = valB.toLowerCase();
-
-    if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
-    if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
-    return 0;
-  });
-
-  // Pagination Slice
-  const totalPages = Math.ceil(sortedAssets.length / itemsPerPage) || 1;
-  const paginatedAssets = sortedAssets.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-
-  // Mini summary
-  const totalCost = assets.reduce((sum, current) => sum + (current.acquisitionCost || 0), 0);
-  const brokenCount = assets.filter(a => a.condition === 'Rusak Berat').length;
-  const maintenanceCount = assets.filter(a => a.status === 'Diperbaiki').length;
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `aset-tetap-per51-${scope === 'visible' ? 'kolom-tampil' : 'semua-kolom'}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setShowExportCsvMenu(false);
+  };
 
   return (
     <div className="space-y-3.5 sm:space-y-6" id="assets-module">
@@ -691,6 +1091,36 @@ export default function FixedAssets({
               <span className="truncate">Generate Kode</span>
             </button>
           )}
+          <div className="relative" ref={exportCsvRef}>
+            <button
+              type="button"
+              onClick={() => setShowExportCsvMenu(v => !v)}
+              className="w-full inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:py-2 sm:px-3.5 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer"
+              id="btn-export-csv-assets"
+            >
+              <Download className="w-3.5 h-3.5 sm:w-[16px] sm:h-[16px] text-slate-600 shrink-0" />
+              <span className="truncate">Export CSV</span>
+              <ChevronDown size={13} className="text-slate-400 shrink-0" />
+            </button>
+            {showExportCsvMenu && (
+              <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-[#1A1A1E] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl z-40 p-1.5 space-y-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleExportCsv('visible')}
+                  className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 font-semibold text-slate-800 dark:text-neutral-100 cursor-pointer"
+                >
+                  Kolom Tampil Saja ({orderedVisibleColumns.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportCsv('all')}
+                  className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 font-semibold text-slate-800 dark:text-neutral-100 cursor-pointer"
+                >
+                  Semua Kolom ({ALL_TABLE_COLUMNS.length})
+                </button>
+              </div>
+            )}
+          </div>
           <button 
             onClick={handleExport}
             className="inline-flex items-center justify-center gap-1.5 sm:gap-2 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] sm:text-sm py-2 px-2.5 sm:py-2 sm:px-4 rounded-lg sm:rounded-xl shadow-xs transition-colors cursor-pointer"
@@ -734,62 +1164,87 @@ export default function FixedAssets({
         )}
       </AnimatePresence>
 
-      {/* Mini Dashboard Pelaporan - completely borderless */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-6" id="assets-mini-dashboard">
-        <div className="col-span-2 sm:col-span-1 bg-white p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 uppercase">Nilai Total Aset</span>
-            <p className="text-sm sm:text-xl font-extrabold text-slate-900 mt-0.5 sm:mt-1 truncate">
-              Rp {totalCost.toLocaleString('id-ID')}
-            </p>
-          </div>
-          <div className="p-2 sm:p-3 bg-emerald-50 text-emerald-600 rounded-lg sm:rounded-xl shrink-0">
-            <Coins className="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]" />
-          </div>
+      {/* Dynamic Auto-Sum Summary Bar (real-time with active filters) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5" id="assets-autosum-bar">
+        <div className="bg-white p-3.5 sm:p-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100">
+          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+            Unit Terfilter
+          </span>
+          <p className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1 tabular-nums leading-tight">
+            {filteredTotalCount.toLocaleString('id-ID')}
+            <span className="text-xs font-medium text-slate-400 ml-1">
+              / {assets.length.toLocaleString('id-ID')}
+            </span>
+          </p>
+          <p className="text-[10.5px] text-slate-500 mt-1 tabular-nums">
+            Baik: <strong className="text-emerald-700">{filteredGoodCount}</strong> · Rusak: <strong className="text-rose-600">{filteredBrokenCount}</strong>
+          </p>
         </div>
 
-        <div className="bg-white p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 uppercase">Isu Kerusakan</span>
-            <p className="text-sm sm:text-xl font-extrabold text-rose-600 mt-0.5 sm:mt-1 truncate">
-              {brokenCount} Rusak
-            </p>
-          </div>
-          <div className="p-2 sm:p-3 bg-rose-50 text-rose-600 rounded-lg sm:rounded-xl shrink-0">
-            <ShieldAlert className="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]" />
-          </div>
+        <div className="bg-white p-3.5 sm:p-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100">
+          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+            Total Nilai Perolehan
+          </span>
+          <p className="text-sm sm:text-lg font-extrabold text-slate-900 mt-1 truncate tabular-nums" title={`Rp ${Math.round(filteredTotalCost).toLocaleString('id-ID')}`}>
+            Rp {Math.round(filteredTotalCost).toLocaleString('id-ID')}
+          </p>
+          <p className="text-[10.5px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatCompactRupiah(filteredTotalCost)}
+          </p>
         </div>
 
-        <div className="bg-white p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 uppercase">Perbaikan</span>
-            <p className="text-sm sm:text-xl font-extrabold text-amber-600 mt-0.5 sm:mt-1 truncate">
-              {maintenanceCount} Unit
-            </p>
+        <div className="bg-white p-3.5 sm:p-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100">
+          <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">
+            Total Nilai Buku (NBV)
+          </span>
+          <p className="text-sm sm:text-lg font-extrabold text-emerald-700 mt-1 truncate tabular-nums" title={`Rp ${Math.round(filteredTotalBookValue).toLocaleString('id-ID')}`}>
+            Rp {Math.round(filteredTotalBookValue).toLocaleString('id-ID')}
+          </p>
+          <p className="text-[10.5px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatCompactRupiah(filteredTotalBookValue)}
+          </p>
+        </div>
+
+        <div className="bg-white p-3.5 sm:p-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100">
+          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+            Status Portofolio (A/B/C/D)
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2 tabular-nums">
+            {PER51_PORTFOLIO_STATUSES.map(meta => (
+              <button
+                key={meta.code}
+                type="button"
+                onClick={() => setColFilterPortfolio(prev => (prev === meta.code ? 'Semua' : meta.code))}
+                title={meta.label}
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer transition-all ${meta.badgeClass} ${
+                  colFilterPortfolio === meta.code ? 'ring-2 ring-offset-1 ring-slate-400' : ''
+                }`}
+              >
+                {meta.code}: {filteredPortfolioCounts[meta.code]}
+              </button>
+            ))}
           </div>
-          <div className="p-2 sm:p-3 bg-amber-50 text-amber-600 rounded-lg sm:rounded-xl shrink-0">
-            <Settings className="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]" />
-          </div>
+          <p className="text-[10px] text-slate-400 mt-1.5">Klik badge untuk filter cepat</p>
         </div>
       </div>
 
-      {/* Filter, Search, and Sorting Panel - completely borderless */}
-      <div className="bg-white p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] space-y-2.5 sm:space-y-4" id="assets-filter-panel">
-        <div className="grid grid-cols-2 md:grid-cols-12 gap-2 sm:gap-4 items-center">
-          
-          <div className="relative col-span-2 md:col-span-4">
+      {/* Filter, Search, Column Visibility Picker & Sorting Panel */}
+      <div className="bg-white p-3.5 sm:p-5 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100 space-y-3" id="assets-filter-panel">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+          {/* Global Search */}
+          <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 text-gray-400" size={15} />
             <input 
               type="text" 
-              placeholder="Cari kode, nama, lokasi..." 
+              placeholder="Cari kode, nama, lokasi, PIC, kelas aset..." 
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-10 py-1.5 sm:py-2 bg-slate-50 text-gray-700 rounded-lg sm:rounded-xl text-xs sm:text-sm focus:outline-none"
+              className="w-full pl-9 pr-20 py-2 bg-slate-50 text-gray-700 rounded-xl text-xs sm:text-sm focus:outline-none border border-slate-200/70"
             />
             <button
               type="button"
               onClick={() => setIsQRScannerOpen(true)}
-              className="absolute right-1.5 top-1 sm:top-1.5 p-1 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
+              className="absolute right-1.5 top-1.5 p-1 px-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
               title="Scan QR Code Aset (Kamera)"
             >
               <Camera size={13} />
@@ -797,363 +1252,606 @@ export default function FixedAssets({
             </button>
           </div>
 
-          <div className="md:col-span-2">
-            <select 
-              value={conditionFilter}
-              onChange={e => setConditionFilter(e.target.value)}
-              className="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 bg-slate-50 text-gray-700 rounded-lg sm:rounded-xl text-xs sm:text-sm focus:outline-none"
-            >
-              <option value="Semua">Semua Kondisi</option>
-              <option value="Baik">Baik</option>
-              <option value="Rusak Ringan">Rusak Ringan</option>
-              <option value="Rusak Berat">Rusak Berat</option>
-              <option value="Demolished">Demolished</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <select 
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="w-full py-2 px-3 bg-slate-50 text-gray-700 rounded-xl text-sm focus:outline-none"
-            >
-              <option value="Semua">Semua Status</option>
-              <option value="Aktif">Aktif</option>
-              <option value="Non-Aktif">Non-Aktif</option>
-              <option value="Diperbaiki">Diperbaiki</option>
-              <option value="Dihapuskan">Dihapuskan</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-4 flex items-center gap-2">
-            <span className="text-xs font-bold text-gray-400 shrink-0 uppercase tracking-wider">Urutkan:</span>
+          {/* Right Controls: Sort + Filter Kolom + Atur Kolom + Reset */}
+          <div className="flex flex-wrap items-center gap-2">
             <select 
               value={sortColumn}
               onChange={e => setSortColumn(e.target.value)}
-              className="w-full py-2 px-3 bg-slate-50 text-gray-700 rounded-xl text-sm focus:outline-none"
+              className="py-2 px-3 bg-slate-50 text-gray-700 rounded-xl text-xs font-semibold focus:outline-none border border-slate-200/70 cursor-pointer"
+              title="Urutkan Kolom"
             >
-              <option value="code">Kode Aset</option>
-              <option value="name">Nama Barang</option>
-              <option value="brand">Merek/Tipe</option>
-              <option value="location">Lokasi</option>
-              <option value="acquisitionCost">Nilai Perolehan</option>
-              <option value="condition">Kondisi</option>
-              <option value="status">Status</option>
+              <option value="code">Urut: Kode Aset</option>
+              <option value="name">Urut: Nama Barang</option>
+              <option value="portfolioStatus">Urut: Status PER-51</option>
+              <option value="assetClassPer51">Urut: Kelas PER-51</option>
+              <option value="acquisitionCost">Urut: Nilai Perolehan</option>
+              <option value="bookValue">Urut: Nilai Buku</option>
+              <option value="acquisitionYear">Urut: Tahun Perolehan</option>
+              <option value="location">Urut: Lokasi</option>
+              <option value="condition">Urut: Kondisi</option>
+              <option value="status">Urut: Status</option>
             </select>
             <button
+              type="button"
               onClick={() => setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc')}
-              className="p-2 bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer text-gray-500"
+              className="p-2 bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer text-gray-600 border border-slate-200/70"
               title="Balikkan Arah Urutan"
             >
-              <ArrowUpDown size={16} />
+              <ArrowUpDown size={15} />
             </button>
-          </div>
 
+            <button
+              type="button"
+              onClick={() => setShowColumnFilters(v => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                showColumnFilters || hasActiveFilter
+                  ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-950'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/70'
+              }`}
+              id="btn-toggle-col-filters"
+            >
+              <Filter size={14} />
+              <span>Filter Kolom</span>
+            </button>
+
+            {/* Column Visibility Picker */}
+            <div className="relative" ref={colPickerRef}>
+              <button
+                type="button"
+                onClick={() => setShowColumnPicker(v => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/70 transition-colors cursor-pointer"
+                id="btn-column-picker"
+              >
+                <Columns3 size={14} />
+                <span>Atur Kolom</span>
+              </button>
+              {showColumnPicker && (
+                <div className="absolute right-0 mt-1.5 w-64 bg-white dark:bg-[#1A1A1E] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl z-40 p-3 space-y-2">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-white/10">
+                    <span className="text-[11px] font-bold text-slate-800 dark:text-neutral-100 uppercase tracking-wider">
+                      Tampilkan Kolom
+                    </span>
+                    <div className="flex items-center gap-2 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleColumns(ALL_TABLE_COLUMNS.map(c => c.key))}
+                        className="text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Semua
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleColumns(DEFAULT_VISIBLE_COL_KEYS)}
+                        className="text-slate-500 hover:underline cursor-pointer"
+                      >
+                        Default
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
+                    {ALL_TABLE_COLUMNS.map(col => {
+                      const checked = activeColSet.has(col.key);
+                      return (
+                        <label
+                          key={col.key}
+                          className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${
+                            col.locked
+                              ? 'opacity-65 cursor-not-allowed'
+                              : 'hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={col.locked}
+                            onChange={() => toggleColumnVisibility(col.key)}
+                            className="rounded accent-neutral-900 cursor-pointer"
+                          />
+                          <span className="font-medium text-slate-800 dark:text-neutral-100 truncate">
+                            {col.label}
+                          </span>
+                          {col.locked && (
+                            <span className="ml-auto text-[9px] font-mono text-slate-400">Terkunci</span>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={handleResetAllFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                id="btn-reset-filters"
+              >
+                <RotateCcw size={13} />
+                <span>Reset Filter</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Flexible Per-Column Filter Grid */}
+        <AnimatePresence>
+          {showColumnFilters && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kode / No Aset</label>
+                  <input
+                    type="text"
+                    value={colFilterCode}
+                    onChange={e => setColFilterCode(e.target.value)}
+                    placeholder="Mis: BMN / LVA..."
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nama Aset</label>
+                  <input
+                    type="text"
+                    value={colFilterName}
+                    onChange={e => setColFilterName(e.target.value)}
+                    placeholder="Filter nama..."
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Status Portofolio</label>
+                  <select
+                    value={colFilterPortfolio}
+                    onChange={e => setColFilterPortfolio(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua (A/B/C/D)</option>
+                    {PER51_PORTFOLIO_STATUSES.map(p => (
+                      <option key={p.code} value={p.code}>{p.filterLabel}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kelas Aset (PER-51)</label>
+                  <select
+                    value={colFilterAssetClass}
+                    onChange={e => setColFilterAssetClass(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Kelas</option>
+                    {PER51_ASSET_CLASSES.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Status Kepemilikan</label>
+                  <select
+                    value={colFilterOwnership}
+                    onChange={e => setColFilterOwnership(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Entitas</option>
+                    {PER51_OWNERSHIP_GROUPS.map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Lokasi / Area</label>
+                  <input
+                    type="text"
+                    value={colFilterLocation}
+                    onChange={e => setColFilterLocation(e.target.value)}
+                    placeholder="Lokasi, wilayah, ruang..."
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">PIC / User</label>
+                  <input
+                    type="text"
+                    value={colFilterPic}
+                    onChange={e => setColFilterPic(e.target.value)}
+                    placeholder="Nama PIC / penginput..."
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Kondisi</label>
+                  <select
+                    value={conditionFilter}
+                    onChange={e => setConditionFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Kondisi</option>
+                    <option value="Baik">Baik</option>
+                    <option value="Rusak Ringan">Rusak Ringan</option>
+                    <option value="Rusak Berat">Rusak Berat</option>
+                    <option value="Demolished">Demolished</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Status Tagging</label>
+                  <select
+                    value={colFilterTagging}
+                    onChange={e => setColFilterTagging(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Tagging</option>
+                    {PER51_TAGGING_OPTIONS.map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Tahun Perolehan</label>
+                  <select
+                    value={colFilterYear}
+                    onChange={e => setColFilterYear(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Tahun</option>
+                    {availableYears.map(yr => (
+                      <option key={yr} value={yr}>{yr}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Status Operasional</label>
+                  <select
+                    value={statusFilter}
+                    onChange={e => setStatusFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 text-xs focus:outline-none cursor-pointer"
+                  >
+                    <option value="Semua">Semua Status</option>
+                    <option value="Aktif">Aktif</option>
+                    <option value="Non-Aktif">Non-Aktif</option>
+                    <option value="Diperbaiki">Diperbaiki</option>
+                    <option value="Dihapuskan">Dihapuskan</option>
+                  </select>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Asset Table - completely borderless wrapper */}
-      <div className="bg-white rounded-[24px] shadow-[0_8px_30px_rgba(0,0,0,0.015)] overflow-hidden" id="assets-table-wrapper">
+      {/* Asset Table with Sticky Left (Kode/Nama) & Sticky Right (Aksi) */}
+      <div className="bg-white rounded-[24px] shadow-[0_8px_30px_rgba(0,0,0,0.015)] border border-slate-100 overflow-hidden" id="assets-table-wrapper">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1400px] text-left border-collapse table-fixed">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/60 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                <th style={{ width: colWidths.code }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Kode Aset</span>
-                    <div onMouseDown={(e) => startResize(e, 'code')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
+              <tr className="bg-slate-50 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                {orderedVisibleColumns.map(col => {
+                  const isStickyCode = col.key === 'code';
+                  const isStickyName = col.key === 'name';
+                  const stickyClass = isStickyCode
+                    ? 'sticky left-0 z-20 bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.05)]'
+                    : isStickyName
+                    ? 'sticky z-20 bg-slate-50 shadow-[2px_0_8px_-4px_rgba(0,0,0,0.08)]'
+                    : '';
+                  return (
+                    <th
+                      key={col.key}
+                      style={{
+                        width: colWidths[col.key] || 130,
+                        minWidth: colWidths[col.key] || 130,
+                        left: isStickyName ? colWidths.code : undefined
+                      }}
+                      className={`py-3.5 px-3.5 whitespace-nowrap relative group select-none ${stickyClass}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span>{col.label}</span>
+                        <div
+                          onMouseDown={(e) => startResize(e, col.key)}
+                          className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-30"
+                        />
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="sticky right-0 z-20 bg-slate-50 shadow-[-2px_0_8px_-4px_rgba(0,0,0,0.08)] py-3.5 px-3 text-center whitespace-nowrap w-28 min-w-[112px]">
+                  Aksi
                 </th>
-                <th style={{ width: colWidths.name }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Nama Barang</span>
-                    <div onMouseDown={(e) => startResize(e, 'name')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.brand }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Merk dan Tipe</span>
-                    <div onMouseDown={(e) => startResize(e, 'brand')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.ownership }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Kepemilikan</span>
-                    <div onMouseDown={(e) => startResize(e, 'ownership')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.area }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Area</span>
-                    <div onMouseDown={(e) => startResize(e, 'area')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.location }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Lokasi</span>
-                    <div onMouseDown={(e) => startResize(e, 'location')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.category }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Kategori</span>
-                    <div onMouseDown={(e) => startResize(e, 'category')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.type }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Jenis</span>
-                    <div onMouseDown={(e) => startResize(e, 'type')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.acquisitionDate }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Tanggal Perolehan</span>
-                    <div onMouseDown={(e) => startResize(e, 'acquisitionDate')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.acquisitionCost }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Nilai Perolehan</span>
-                    <div onMouseDown={(e) => startResize(e, 'acquisitionCost')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.usefulLife }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Masa Manfaat</span>
-                    <div onMouseDown={(e) => startResize(e, 'usefulLife')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.condition }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Kondisi</span>
-                    <div onMouseDown={(e) => startResize(e, 'condition')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.classification }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Aset / LVA</span>
-                    <div onMouseDown={(e) => startResize(e, 'classification')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.status }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Status</span>
-                    <div onMouseDown={(e) => startResize(e, 'status')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.photoUrl }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Foto Aset</span>
-                    <div onMouseDown={(e) => startResize(e, 'photoUrl')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th style={{ width: colWidths.registrationLog }} className="py-3.5 px-4 whitespace-nowrap relative group select-none">
-                  <div className="flex items-center justify-between">
-                    <span>Log Registrasi</span>
-                    <div onMouseDown={(e) => startResize(e, 'registrationLog')} className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-600 bg-transparent z-10" />
-                  </div>
-                </th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap w-24">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-xs text-gray-700">
-              {paginatedAssets.length === 0 ? (
+              {paginatedEnriched.length === 0 ? (
                 <tr>
-                  <td colSpan={17} className="text-center py-12 text-gray-400">
-                    Tidak ada aset tetap yang ditemukan.
+                  <td colSpan={orderedVisibleColumns.length + 1} className="text-center py-12 text-gray-400">
+                    Tidak ada aset tetap yang sesuai dengan filter aktif.
                   </td>
                 </tr>
               ) : (
-                paginatedAssets.map(asset => (
-                  <tr key={asset.id} className="hover:bg-slate-50/30 transition-colors">
-                    <td className="py-3.5 px-4">
-                      <div style={{ width: colWidths.code }} className="truncate">
-                        <div 
-                          className="font-mono text-[10px] font-bold inline-block px-1.5 py-0.5 rounded-md"
-                          style={{ backgroundColor: `${theme.primaryColor}15`, color: theme.primaryColor }}
-                        >
-                          {asset.code}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-gray-900">
-                      <div style={{ width: colWidths.name }} className="truncate" title={asset.name}>
-                        {asset.name}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-medium text-gray-800">
-                      <div style={{ width: colWidths.brand }} className="truncate" title={asset.brand || '-'}>
-                        {asset.brand || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600">
-                      <div style={{ width: colWidths.ownership }} className="truncate" title={asset.ownership || '-'}>
-                        {asset.ownership || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600">
-                      <div style={{ width: colWidths.area }} className="truncate" title={asset.area || '-'}>
-                        {asset.area || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-500">
-                      <div style={{ width: colWidths.location }} className="space-y-0.5" title={asset.room ? `${asset.location} — ${asset.room}` : (asset.location || '-')}>
-                        <div className="truncate flex items-center gap-1">
-                          <MapPin size={10} className="text-gray-400 shrink-0" />
-                          <span className="truncate">{asset.location || '-'}</span>
-                        </div>
-                        {asset.room && (
-                          <div className="truncate text-[10px] font-semibold text-indigo-700 pl-3.5">
-                            {asset.room}
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600">
-                      <div style={{ width: colWidths.category }} className="truncate" title={asset.category || '-'}>
-                        {asset.category || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600">
-                      <div style={{ width: colWidths.type }} className="truncate" title={asset.type || '-'}>
-                        {asset.type || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600 whitespace-nowrap">
-                      <div style={{ width: colWidths.acquisitionDate }} className="truncate" title={asset.acquisitionDate || '-'}>
-                        {asset.acquisitionDate || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-gray-900 whitespace-nowrap">
-                      <div style={{ width: colWidths.acquisitionCost }} className="truncate">
-                        Rp {(asset.acquisitionCost || 0).toLocaleString('id-ID')}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-600">
-                      <div style={{ width: colWidths.usefulLife }} className="truncate" title={asset.usefulLife || '-'}>
-                        {asset.usefulLife || '-'}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div style={{ width: colWidths.condition }}>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
-                          asset.condition === 'Baik' ? 'bg-emerald-50 text-emerald-700' :
-                          asset.condition === 'Rusak Ringan' ? 'bg-amber-50 text-amber-700' :
-                          asset.condition === 'Rusak Berat' ? 'bg-red-50 text-red-700' :
-                          asset.condition === 'Demolished' ? 'bg-slate-200 text-slate-800' :
-                          'bg-slate-100 text-slate-700'
-                        }`}>
-                          {asset.condition === 'Baik' && <CheckCircle size={10} />}
-                          {asset.condition === 'Rusak Ringan' && <AlertTriangle size={10} />}
-                          {asset.condition === 'Rusak Berat' && <ShieldAlert size={10} />}
-                          {asset.condition === 'Demolished' && <Trash2 size={10} />}
-                          {asset.condition}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-medium text-gray-700">
-                      <div style={{ width: colWidths.classification }} className="truncate">
-                        <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                          asset.classification === 'LVA' 
-                            ? 'bg-purple-50 text-purple-700 border border-purple-100' 
-                            : 'bg-blue-50 text-blue-700 border border-blue-100'
-                        }`}>
-                          {asset.classification || 'Aset'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div style={{ width: colWidths.status }}>
-                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap ${
-                          asset.status === 'Aktif' ? 'bg-green-100 text-green-800' :
-                          asset.status === 'Diperbaiki' ? 'bg-amber-100 text-amber-800' :
-                          asset.status === 'Dihapuskan' ? 'bg-gray-200 text-gray-800' :
-                          'bg-slate-100 text-slate-800'
-                        }`}>
-                          {asset.status}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div style={{ width: colWidths.photoUrl }} className="truncate">
-                        <div className="flex flex-col gap-1">
-                          {asset.photoUrl ? (
-                            <a 
-                              href={asset.photoUrl} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              className="text-[10px] text-blue-600 hover:underline flex items-center gap-0.5 font-semibold"
-                            >
-                              <span>Lihat Foto</span>
-                              <ExternalLink size={10} />
-                            </a>
-                          ) : (
-                            <span className="text-gray-400 text-[10px]">Tanpa Foto</span>
-                          )}
-                          {asset.driveFileUrl && (
-                            <a 
-                              href={asset.driveFileUrl} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              className="text-[10px] text-emerald-600 hover:underline flex items-center gap-0.5 font-bold"
-                              title={asset.driveFileName || "Lampiran GDrive"}
-                            >
-                              <Paperclip size={10} className="shrink-0" />
-                              <span className="truncate max-w-[80px]">{asset.driveFileName || "GDrive"}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div style={{ width: colWidths.registrationLog }} className="truncate">
-                        <div className="flex flex-col">
-                          <span className="font-semibold text-slate-800 truncate" title={asset.createdByName || asset.createdBy || 'Staf TMII'}>
-                            {asset.createdByName || (asset.createdBy ? asset.createdBy.split('@')[0] : 'Staf TMII')}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {asset.createdAt ? new Date(asset.createdAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button 
-                          onClick={() => setScheduleModalAsset(asset)}
-                          className="p-1 text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
-                          title="Perhitungan Depresiasi & Jadwal Nilai Buku"
-                        >
-                          <Calculator size={14} />
-                        </button>
-                        <button 
-                          onClick={() => setSummaryAssetToPrint(asset)}
-                          className="p-1 text-emerald-600 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
-                          title="Cetak Summary Aset / Save PDF"
-                        >
-                          <Printer size={14} />
-                        </button>
-                        <button 
-                          onClick={() => handleOpenEditModal(asset)}
-                          className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
-                          title={isAdmin ? "Edit Aset" : "Lihat Detail"}
-                        >
-                          <Edit size={14} />
-                        </button>
-                        {isAdmin && (
+                paginatedEnriched.map(item => {
+                  const asset = item.raw;
+                  const meta = getPortfolioMeta(item.portfolioStatus);
+                  return (
+                    <tr key={asset.id} className="group hover:bg-slate-50 transition-colors">
+                      {orderedVisibleColumns.map(col => {
+                        const isStickyCode = col.key === 'code';
+                        const isStickyName = col.key === 'name';
+                        const stickyTdClass = isStickyCode
+                          ? 'sticky left-0 z-10 bg-white group-hover:bg-slate-50 shadow-[1px_0_0_rgba(0,0,0,0.05)]'
+                          : isStickyName
+                          ? 'sticky z-10 bg-white group-hover:bg-slate-50 shadow-[2px_0_8px_-4px_rgba(0,0,0,0.08)]'
+                          : '';
+                        const tdStyle: React.CSSProperties = {
+                          width: colWidths[col.key] || 130,
+                          minWidth: colWidths[col.key] || 130,
+                          left: isStickyName ? colWidths.code : undefined
+                        };
+
+                        switch (col.key) {
+                          case 'code':
+                            return (
+                              <td key={col.key} style={tdStyle} className={`py-3 px-3.5 ${stickyTdClass}`}>
+                                <div
+                                  className="font-mono text-[10px] font-bold inline-block px-1.5 py-0.5 rounded-md truncate max-w-full"
+                                  style={{ backgroundColor: `${theme.primaryColor}15`, color: theme.primaryColor }}
+                                  title={asset.code}
+                                >
+                                  {asset.code}
+                                </div>
+                              </td>
+                            );
+                          case 'name':
+                            return (
+                              <td key={col.key} style={tdStyle} className={`py-3 px-3.5 font-semibold text-gray-900 ${stickyTdClass}`}>
+                                <div className="truncate max-w-[200px]" title={asset.name}>
+                                  {asset.name}
+                                </div>
+                              </td>
+                            );
+                          case 'portfolioStatus':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}
+                                  title={meta.label}
+                                >
+                                  {meta.filterLabel}
+                                </span>
+                              </td>
+                            );
+                          case 'assetClassPer51':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-slate-700 font-medium">
+                                <div className="truncate max-w-[160px]" title={item.assetClassPer51}>
+                                  {item.assetClassPer51}
+                                </div>
+                              </td>
+                            );
+                          case 'ownership':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600">
+                                <div className="truncate max-w-[140px]" title={asset.ownership || item.ownershipGroup}>
+                                  {asset.ownership || item.ownershipGroup}
+                                </div>
+                              </td>
+                            );
+                          case 'location':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-500">
+                                <div className="space-y-0.5 max-w-[155px]" title={asset.room ? `${asset.location} — ${asset.room}` : (asset.location || '-')}>
+                                  <div className="truncate flex items-center gap-1">
+                                    <MapPin size={10} className="text-gray-400 shrink-0" />
+                                    <span className="truncate">{asset.location || '-'}</span>
+                                  </div>
+                                  {asset.room && (
+                                    <div className="truncate text-[10px] font-semibold text-indigo-700 pl-3.5">
+                                      {asset.room}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            );
+                          case 'picUser':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-700">
+                                <div className="truncate max-w-[125px]" title={asset.picUser || asset.createdByName || '-'}>
+                                  {asset.picUser || asset.createdByName || '-'}
+                                </div>
+                              </td>
+                            );
+                          case 'acquisitionCost':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 font-semibold text-gray-900 whitespace-nowrap tabular-nums">
+                                Rp {(Number(asset.acquisitionCost) || 0).toLocaleString('id-ID')}
+                              </td>
+                            );
+                          case 'bookValue':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 font-semibold text-emerald-700 whitespace-nowrap tabular-nums">
+                                Rp {Math.round(item.bookValue).toLocaleString('id-ID')}
+                              </td>
+                            );
+                          case 'condition':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+                                  asset.condition === 'Baik' ? 'bg-emerald-50 text-emerald-700' :
+                                  asset.condition === 'Rusak Ringan' ? 'bg-amber-50 text-amber-700' :
+                                  asset.condition === 'Rusak Berat' ? 'bg-red-50 text-red-700' :
+                                  asset.condition === 'Demolished' ? 'bg-slate-200 text-slate-800' :
+                                  'bg-slate-100 text-slate-700'
+                                }`}>
+                                  {asset.condition === 'Baik' && <CheckCircle size={10} />}
+                                  {asset.condition === 'Rusak Ringan' && <AlertTriangle size={10} />}
+                                  {asset.condition === 'Rusak Berat' && <ShieldAlert size={10} />}
+                                  {asset.condition === 'Demolished' && <Trash2 size={10} />}
+                                  {asset.condition}
+                                </span>
+                              </td>
+                            );
+                          case 'tagging':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                {item.isZombie ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                    Zombie (Rp0/1)
+                                  </span>
+                                ) : item.isTagged ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                    <QrCode size={10} /> Ter-tag
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                                    Belum Ter-tag
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          case 'status':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap ${
+                                  asset.status === 'Aktif' ? 'bg-green-100 text-green-800' :
+                                  asset.status === 'Diperbaiki' ? 'bg-amber-100 text-amber-800' :
+                                  asset.status === 'Dihapuskan' ? 'bg-gray-200 text-gray-800' :
+                                  'bg-slate-100 text-slate-800'
+                                }`}>
+                                  {asset.status}
+                                </span>
+                              </td>
+                            );
+                          case 'brand':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-800 font-medium">
+                                <div className="truncate max-w-[125px]" title={asset.brand || '-'}>{asset.brand || '-'}</div>
+                              </td>
+                            );
+                          case 'area':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600">
+                                <div className="truncate max-w-[115px]">{asset.area || '-'}</div>
+                              </td>
+                            );
+                          case 'category':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600">
+                                <div className="truncate max-w-[125px]">{asset.category || '-'}</div>
+                              </td>
+                            );
+                          case 'type':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600">
+                                <div className="truncate max-w-[125px]">{asset.type || '-'}</div>
+                              </td>
+                            );
+                          case 'acquisitionDate':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600 whitespace-nowrap font-mono text-[11px]">
+                                {asset.acquisitionDate || '-'}
+                              </td>
+                            );
+                          case 'usefulLife':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600 whitespace-nowrap">
+                                {asset.usefulLife || '-'}
+                              </td>
+                            );
+                          case 'classification':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  asset.classification === 'LVA' 
+                                    ? 'bg-purple-50 text-purple-700 border border-purple-100' 
+                                    : 'bg-blue-50 text-blue-700 border border-blue-100'
+                                }`}>
+                                  {asset.classification || 'Aset'}
+                                </span>
+                              </td>
+                            );
+                          case 'disposalStage':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5 text-gray-600 whitespace-nowrap">
+                                {item.disposalStage ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
+                                    {item.disposalStage}
+                                  </span>
+                                ) : '-'}
+                              </td>
+                            );
+                          case 'photoUrl':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <div className="flex flex-col gap-1">
+                                  {asset.photoUrl ? (
+                                    <a href={asset.photoUrl} target="_blank" rel="noreferrer" className="text-[10px] text-blue-600 hover:underline flex items-center gap-0.5 font-semibold">
+                                      <span>Lihat Foto</span><ExternalLink size={10} />
+                                    </a>
+                                  ) : (
+                                    <span className="text-gray-400 text-[10px]">Tanpa Foto</span>
+                                  )}
+                                  {asset.driveFileUrl && (
+                                    <a href={asset.driveFileUrl} target="_blank" rel="noreferrer" className="text-[10px] text-emerald-600 hover:underline flex items-center gap-0.5 font-bold">
+                                      <Paperclip size={10} /><span className="truncate max-w-[75px]">{asset.driveFileName || 'GDrive'}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              </td>
+                            );
+                          case 'registrationLog':
+                            return (
+                              <td key={col.key} style={tdStyle} className="py-3 px-3.5">
+                                <div className="flex flex-col max-w-[140px]">
+                                  <span className="font-semibold text-slate-800 truncate">{asset.createdByName || (asset.createdBy ? asset.createdBy.split('@')[0] : 'Staf TMII')}</span>
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    {asset.createdAt ? new Date(asset.createdAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
+                                  </span>
+                                </div>
+                              </td>
+                            );
+                          default:
+                            return <td key={col.key} className="py-3 px-3.5">-</td>;
+                        }
+                      })}
+                      <td className="sticky right-0 z-10 bg-white group-hover:bg-slate-50 shadow-[-2px_0_8px_-4px_rgba(0,0,0,0.08)] py-3 px-3 text-center whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1">
                           <button 
-                            onClick={() => handleDelete(asset.id)}
-                            className="p-1 text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                            title="Hapus Aset"
+                            onClick={() => setScheduleModalAsset(asset)}
+                            className="p-1 text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                            title="Perhitungan Depresiasi & Jadwal Nilai Buku"
                           >
-                            <Trash2 size={14} />
+                            <Calculator size={14} />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          <button 
+                            onClick={() => setSummaryAssetToPrint(asset)}
+                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                            title="Cetak Summary Aset / Save PDF"
+                          >
+                            <Printer size={14} />
+                          </button>
+                          <button 
+                            onClick={() => handleOpenEditModal(asset)}
+                            className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                            title={isAdmin ? "Edit Aset" : "Lihat Detail"}
+                          >
+                            <Edit size={14} />
+                          </button>
+                          {isAdmin && (
+                            <button 
+                              onClick={() => handleDelete(asset.id)}
+                              className="p-1 text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                              title="Hapus Aset"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1161,25 +1859,25 @@ export default function FixedAssets({
 
         {/* Dynamic Pagination Controls */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-4 bg-slate-50/50">
-            <div className="text-xs text-gray-500 font-medium">
-              Menampilkan {Math.min(sortedAssets.length, (currentPage - 1) * itemsPerPage + 1)} - {Math.min(sortedAssets.length, currentPage * itemsPerPage)} dari {sortedAssets.length} data
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-slate-50/60 border-t border-slate-100">
+            <div className="text-xs text-gray-500 font-medium tabular-nums">
+              Menampilkan {Math.min(sortedEnriched.length, (currentPage - 1) * itemsPerPage + 1)} - {Math.min(sortedEnriched.length, currentPage * itemsPerPage)} dari {sortedEnriched.length} data
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                 disabled={currentPage === 1}
-                className="px-3 py-1.5 text-xs font-semibold bg-white rounded-lg text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                className="px-3 py-1.5 text-xs font-semibold bg-white rounded-lg text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs border border-slate-200/70"
               >
                 Sebelumnya
               </button>
-              <span className="text-xs font-semibold text-gray-700">
+              <span className="text-xs font-semibold text-gray-700 tabular-nums">
                 Halaman {currentPage} dari {totalPages}
               </span>
               <button
                 onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                 disabled={currentPage === totalPages}
-                className="px-3 py-1.5 text-xs font-semibold bg-white rounded-lg text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                className="px-3 py-1.5 text-xs font-semibold bg-white rounded-lg text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs border border-slate-200/70"
               >
                 Berikutnya
               </button>
@@ -1407,6 +2105,62 @@ export default function FixedAssets({
                     placeholder="Contoh: Pompa Air Submersible Sektor 3"
                     className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-100"
                   />
+                </div>
+
+                {/* Mandatory & Locked Governance Fields */}
+                <div className="md:col-span-2 bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-900">
+                      Klasifikasi Wajib Aset
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900">
+                      Terkunci / Mandatory
+                    </span>
+                  </div>
+                  {formError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                      <AlertTriangle size={14} className="shrink-0" />
+                      <span>{formError}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1">
+                        Status Portofolio (PER-51) *
+                      </label>
+                      <select
+                        required
+                        value={formPortfolioStatus}
+                        onChange={e => setFormPortfolioStatus(e.target.value as Per51PortfolioCode)}
+                        className="w-full p-2.5 bg-white rounded-xl focus:outline-none text-sm border border-amber-200 font-semibold text-slate-900 cursor-pointer"
+                      >
+                        <option value="" disabled>-- Pilih Status Portofolio --</option>
+                        {PER51_PORTFOLIO_STATUSES.map(meta => (
+                          <option key={meta.code} value={meta.code}>
+                            {meta.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1">
+                        Kelas Aset (PER-51 Pasal 5) *
+                      </label>
+                      <select
+                        required
+                        value={formAssetClassPer51}
+                        onChange={e => setFormAssetClassPer51(e.target.value as Per51AssetClass)}
+                        className="w-full p-2.5 bg-white rounded-xl focus:outline-none text-sm border border-amber-200 font-semibold text-slate-900 cursor-pointer"
+                      >
+                        <option value="" disabled>-- Pilih Kelas Aset Baku --</option>
+                        {PER51_ASSET_CLASSES.map(cls => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -1873,6 +2627,58 @@ export default function FixedAssets({
                     <option value="Diperbaiki">Diperbaiki</option>
                     <option value="Dihapuskan">Dihapuskan</option>
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">PIC / User Penanggung Jawab</label>
+                  <input
+                    type="text"
+                    value={formPicUser}
+                    onChange={e => setFormPicUser(e.target.value)}
+                    placeholder="Contoh: Unit Operasional / Nama PIC"
+                    className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Tahap Disposal / Penghapusbukuan</label>
+                  <select
+                    value={formDisposalStage}
+                    onChange={e => setFormDisposalStage(e.target.value as Per51DisposalStage | '')}
+                    className="w-full p-2.5 bg-slate-50 rounded-xl focus:outline-none text-sm border border-slate-100 cursor-pointer"
+                  >
+                    <option value="">-- Bukan Dalam Proses Disposal --</option>
+                    {PER51_DISPOSAL_STAGES.map(st => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {formPortfolioStatus === 'D' && (
+                  <div>
+                    <label className="block text-xs font-bold text-amber-800 uppercase tracking-wider mb-1">
+                      Tanggal Mulai Idle (Status D)
+                    </label>
+                    <input
+                      type="date"
+                      value={formIdleSince}
+                      onChange={e => setFormIdleSince(e.target.value)}
+                      className="w-full p-2.5 bg-amber-50/70 rounded-xl focus:outline-none text-sm border border-amber-200"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-4">
+                  <input
+                    id="form-is-tagged"
+                    type="checkbox"
+                    checked={formIsTagged}
+                    onChange={e => setFormIsTagged(e.target.checked)}
+                    className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                  />
+                  <label htmlFor="form-is-tagged" className="text-xs font-semibold text-gray-700 cursor-pointer">
+                    Sudah Ter-tag QR Fisik di Lapangan
+                  </label>
                 </div>
 
                 <div>
