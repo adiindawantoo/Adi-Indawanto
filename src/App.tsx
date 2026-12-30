@@ -65,7 +65,8 @@ import {
   ArrowLeftRight,
   Wrench,
   TrendingDown,
-  Target
+  Target,
+  HelpCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -90,6 +91,7 @@ import BatikBackground, { BatikKawung, BatikSongket, BatikDayak, BatikToraja, Ba
 import AddToHomeScreenModal from './components/AddToHomeScreenModal';
 import GuestReportPortal from './components/GuestReportPortal';
 import MilestonesMaturity from './components/MilestonesMaturity';
+import HelpGuide from './components/HelpGuide';
 import {
   DEFAULT_MATURITY_CONFIG,
   loadLocalMaturityConfig,
@@ -106,7 +108,7 @@ export default function App() {
   const whitelistUnsubscribeRef = useRef<(() => void) | null>(null);
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'milestones' | 'fixed-assets' | 'fixed-assets-depreciation' | 'fixed-assets-maintenance' | 'fixed-assets-tagging' | 'fixed-assets-mutation' | 'fixed-assets-opname' | 'fixed-assets-locations' | 'animals' | 'cctv' | 'mep' | 'museum' | 'whitelist'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'milestones' | 'fixed-assets' | 'fixed-assets-depreciation' | 'fixed-assets-maintenance' | 'fixed-assets-tagging' | 'fixed-assets-mutation' | 'fixed-assets-opname' | 'fixed-assets-locations' | 'animals' | 'cctv' | 'museum' | 'whitelist' | 'help'>('dashboard');
 
   const [isFixedAssetsMenuOpen, setIsFixedAssetsMenuOpen] = useState(false);
   const [isAddToHomeModalOpen, setIsAddToHomeModalOpen] = useState(false);
@@ -1159,7 +1161,7 @@ export default function App() {
               Kendali aset kawasan dalam satu ruang kerja.
             </h1>
             <p className="text-sm xl:text-[15px] text-white/60 leading-relaxed max-w-md">
-              Pencatatan, pemantauan kondisi, pelaporan kerusakan, dan pemetaan seluruh aset tetap, satwa, CCTV, MEP, serta koleksi museum secara real-time.
+              Pencatatan, pemantauan kondisi, pelaporan kerusakan, dan pemetaan seluruh aset tetap, satwa, CCTV, serta koleksi secara real-time.
             </p>
 
             {/* 5 Cultural Theme Quick Preview Selector */}
@@ -1305,8 +1307,7 @@ export default function App() {
     { id: 'fixed-assets', label: 'Aset Tetap', count: fixedAssets.length, match: activeTab.startsWith('fixed-assets') },
     { id: 'animals', label: 'Satwa', count: animals.length, match: activeTab === 'animals' },
     { id: 'cctv', label: 'CCTV', count: cctvs.length, match: activeTab === 'cctv' },
-    { id: 'mep', label: 'MEP', count: meps.length, match: activeTab === 'mep' },
-    { id: 'museum', label: 'Museum', count: museumCollections.length, match: activeTab === 'museum' }
+    { id: 'museum', label: 'Koleksi', count: museumCollections.length, match: activeTab === 'museum' }
   ];
 
   // Floating Left Dark Vertical Mini-Rail (exact match to video left dock)
@@ -1318,7 +1319,8 @@ export default function App() {
     { id: 'fixed-assets-locations', label: 'Peta Sebaran', icon: MapPin, match: activeTab === 'fixed-assets-locations' },
     { id: 'fixed-assets-tagging', label: 'Cetak Tagging', icon: QrCode, match: activeTab === 'fixed-assets-tagging' },
     { id: 'fixed-assets-opname', label: 'Opname & Mutasi', icon: ClipboardCheck, match: activeTab === 'fixed-assets-opname' || activeTab === 'fixed-assets-mutation' },
-    { id: 'whitelist', label: 'Pengaturan', icon: SlidersHorizontal, match: activeTab === 'whitelist' }
+    { id: 'whitelist', label: 'Pengaturan', icon: SlidersHorizontal, match: activeTab === 'whitelist' },
+    { id: 'help', label: 'Panduan Pengguna', icon: HelpCircle, match: activeTab === 'help' }
   ];
 
   // Contextual sub-tabs whenever user is inside Fixed Assets domain
@@ -1587,6 +1589,17 @@ export default function App() {
                       <SlidersHorizontal size={14} />
                       <span>Pengaturan Sistem</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('help');
+                        setIsProfileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+                    >
+                      <HelpCircle size={14} />
+                      <span>Panduan Pengguna</span>
+                    </button>
                     <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
                     <button
                       type="button"
@@ -1846,8 +1859,8 @@ export default function App() {
                   {[
                     { id: 'animals', label: 'Aset Satwa', icon: Heart },
                     { id: 'cctv', label: 'CCTV Keamanan', icon: Camera },
-                    { id: 'mep', label: 'Aset MEP', icon: Settings2 },
-                    { id: 'museum', label: 'Koleksi Museum', icon: BookOpen }
+                    { id: 'museum', label: 'Koleksi', icon: BookOpen },
+                    { id: 'help', label: 'Panduan Pengguna', icon: HelpCircle }
                   ].map(item => {
                     const isActive = activeTab === item.id;
                     const Icon = item.icon;
@@ -2072,18 +2085,6 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'mep' && (
-                <MepAssets 
-                  meps={meps}
-                  configuredLocations={assetLocations}
-                  onAddMep={handleAddMep}
-                  onUpdateMep={handleUpdateMep}
-                  onDeleteMep={handleDeleteMep}
-                  isAdmin={isUserAdmin()}
-                  theme={currentTheme}
-                />
-              )}
-
               {activeTab === 'museum' && (
                 <MuseumAssets 
                   collections={museumCollections}
@@ -2125,6 +2126,13 @@ export default function App() {
                   theme={currentTheme}
                   isAdmin={isUserAdmin()}
                   onOpenPwaModal={() => setIsAddToHomeModalOpen(true)}
+                />
+              )}
+
+              {activeTab === 'help' && (
+                <HelpGuide
+                  theme={currentTheme}
+                  onNavigate={(tab) => setActiveTab(tab)}
                 />
               )}
             </motion.div>
@@ -2221,12 +2229,12 @@ export default function App() {
             type="button"
             onClick={() => setIsMobileMenuOpen(true)}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer active:scale-95 ${
-              isMobileMenuOpen || ['animals', 'cctv', 'mep', 'museum'].includes(activeTab)
+              isMobileMenuOpen || ['animals', 'cctv', 'museum'].includes(activeTab)
                 ? 'font-extrabold'
                 : 'text-slate-700 hover:text-slate-950 font-bold'
             }`}
             style={
-              isMobileMenuOpen || ['animals', 'cctv', 'mep', 'museum'].includes(activeTab)
+              isMobileMenuOpen || ['animals', 'cctv', 'museum'].includes(activeTab)
                 ? { color: currentTheme.primaryColor }
                 : {}
             }
@@ -2235,7 +2243,7 @@ export default function App() {
               className="p-1 rounded-lg"
               style={{
                 backgroundColor:
-                  isMobileMenuOpen || ['animals', 'cctv', 'mep', 'museum'].includes(activeTab)
+                  isMobileMenuOpen || ['animals', 'cctv', 'museum'].includes(activeTab)
                     ? `${currentTheme.primaryColor}18`
                     : 'rgba(15, 23, 42, 0.06)'
               }}
